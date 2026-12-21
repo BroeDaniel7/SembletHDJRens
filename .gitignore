@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.env
+*.env
+# Rigtige rekvisitioner med persondata. Må aldrig i git.
+fixtures/private/

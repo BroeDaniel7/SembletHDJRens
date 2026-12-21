@@ -1,0 +1,86 @@
+{
+  "tenant": "hdj",
+  "navn": "HDJ Kloak & Entreprenør ApS",
+  "egneDomaener": ["hdjke.dk"],
+  "afdelingId": "2F103D5D-3B82-4B93-85F1-D7E784B61B51",
+  "prisgrundlag": "EXPENSELINES",
+  "kunder": [
+    {
+      "noegle": "ab",
+      "navn": "ARBEJDERNES BOLIGFORENING",
+      "minubaId": "3929585f-7843-4a87-b195-842a47d81710",
+      "afsendere": ["@abodense.dk"],
+      "format": "AB",
+      "rekvMoenster": "^1[34]\\d{4}$"
+    },
+    {
+      "noegle": "hedelund",
+      "navn": "ANDELSBOLIGF. HEDELUNDPARKEN",
+      "minubaId": "ff2d0db7-1c4c-46dd-bd5f-3377e661ad87",
+      "afsendere": [],
+      "fakturaTilIndeholder": "HEDELUND",
+      "format": "AB",
+      "rekvMoenster": "^1[34]\\d{4}$"
+    },
+    {
+      "noegle": "fab",
+      "navn": "Fyns almennyttig boligselskab",
+      "minubaId": "02a35863-1b44-43c3-8ec0-9cc1f8cdee8d",
+      "kontaktAdresseId": "44B9BB2C-0719-4CD8-A63E-C078BC9AD93A",
+      "afsendere": ["@fabbo.dk"],
+      "format": "FAB",
+      "rekvMoenster": "^8[78]\\d{4}$"
+    },
+    {
+      "noegle": "sab",
+      "navn": "Sydfyns Almene Boliger",
+      "minubaId": "f2a5f6da-020b-4b9f-90ea-4f35dba86283",
+      "afsendere": ["noreply@sab.dk"],
+      "format": "SAB",
+      "rekvMoenster": "^R\\d{9}$"
+    },
+    {
+      "noegle": "barfoed",
+      "navn": "Barfoed Group P/S",
+      "minubaId": "a5563bbf-a02d-4d98-a2b8-e21212aa441c",
+      "afsendere": ["@barfoedgroup.dk"],
+      "format": null,
+      "rekvMoenster": "^[15]\\d{4}$"
+    },
+    {
+      "noegle": "bosera",
+      "navn": "BOSERA",
+      "minubaId": "edd68980-3672-465d-af09-69161c892a48",
+      "afsendere": [],
+      "format": null,
+      "rekvMoenster": "^10\\d{4}$"
+    },
+    {
+      "noegle": "obs",
+      "navn": "ODENSE BOLIGSELSKAB",
+      "minubaId": "b90e6077-92b4-4e65-a4e9-e513ebbabb89",
+      "afsendere": [],
+      "format": null,
+      "rekvMoenster": "^R\\d{10}$"
+    }
+  ],
+  "ordretyper": [
+    { "navn": "Udkald weekend/aften", "id": "4A2A55AC-5F67-43FD-BCCB-97489120436C", "ord": ["udkald", "aften", "weekend"] },
+    { "navn": "Rensning af faldstamme", "id": "57C06611-CA44-4C3E-93EB-4C613E9B2BBD", "ord": ["faldstamme", "faldstamm"] },
+    { "navn": "Slamsugning", "id": "E23BB0C7-73B7-4840-8E74-5258F1D3C650", "ord": ["slamsug"] },
+    { "navn": "Vedr Tømning af Fedtudskiller", "id": "4CB3E372-8915-4648-AA96-71EBD1EFFFF9", "ord": ["fedtudskiller"] },
+    { "navn": "Spuling af afløb", "id": "9BCFBF6D-6903-4C2B-A6C7-F17608003158", "ord": ["kloak", "brønd", "tagbrønd"] },
+    { "navn": "Rensning af afløb", "id": "BC6518B4-FE0D-4F98-BDE0-460B14D50F11", "ord": ["toilet", "wc", "køkken", "vask", "kv", "bad", "gulvafløb", "håndvask", "afløb"] }
+  ],
+  "standardOrdretype": "Rensning af afløb",
+  "rensOrd": ["stop", "tilstop", "afløb", "kloak", "toilet", "wc", "vask", "kv", "køkken", "gulvafløb", "bad", "faldstamme", "spul", "brønd", "fedtudskiller", "slamsug", "trækker ikke", "løber ikke", "lugt"],
+  "ikkeRensOrd": ["vandrør", "vandledning", "opgravning", "fliser", "kerneboring", "tilbud", "sprunget", "tagrende", "tagarbejde"],
+  "brugere": {
+    "daniel": { "minubaId": "90B0596C-9B79-4D5C-8405-6454B0923EFC", "mail": "daniel@hdjke.dk" },
+    "henrik": { "minubaId": "E3966D59-E736-4674-9EE2-B57C173231F9" },
+    "jesper": { "minubaId": "BBCED506-9B42-400B-98DC-DC7F9E56ECAD", "mail": "jesper@hdjke.dk" }
+  },
+  "tildeling": { "ansvarlig": "daniel", "tildelt": "daniel" },
+  "manuelBehandlingTil": "daniel",
+  "testkunde": { "navn": "TEST Daniel Broe (API-test)", "minubaId": "1DBB9D11-CD39-4180-988B-5166219B30A9" }
+}

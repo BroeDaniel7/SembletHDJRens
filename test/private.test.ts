@@ -1,0 +1,29 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { loadTenant } from "../src/tenant.js";
+import { laesMedRegler } from "../src/mail/laes.js";
+import { kontroller } from "../src/mail/kontrol.js";
+import { pdfTekst } from "../src/mail/pdf.js";
+
+// Kører kun, hvor de rigtige rekvisitioner ligger (fixtures/private, aldrig i git). Springes over i GitHub Actions.
+const dir = "fixtures/private";
+const tenant = loadTenant("config/tenants/hdj.json");
+const cases = [
+  { pdf: "ab-140095.pdf", from: "jh@abodense.dk", subject: "Rek. 140095 fra ARBEJDERNES BOLIGFORENING", rekv: "140095", postnr: "5000" },
+  { pdf: "fab-879700.pdf", from: "jcg@fabbo.dk", subject: "RekvNr. 879700, køkkenvask stoppet", rekv: "879700", postnr: "5610" },
+  { pdf: "fab-883223.pdf", from: "jcg@fabbo.dk", subject: "RekvNr. 883223, toilet trækker ikke ordentlingt", rekv: "883223", postnr: "5400" },
+];
+
+describe.skipIf(!existsSync(dir))("rigtige PDF'er (lokalt)", () => {
+  for (const c of cases) {
+    it(c.pdf, async () => {
+      const text = await pdfTekst(readFileSync(`${dir}/${c.pdf}`));
+      const mail = { from: c.from, subject: c.subject, body: "", attachments: [{ filename: c.pdf, contentType: "application/pdf", text }] };
+      const r = laesMedRegler(mail, tenant);
+      if (r.status !== "laest") throw new Error(r.aarsag);
+      expect(r.udtraek.rekvNr).toBe(c.rekv);
+      expect(r.udtraek.adresse?.postnr).toBe(c.postnr);
+      expect(kontroller(r.udtraek, mail, tenant).sikker).toBe(true);
+    });
+  }
+});
