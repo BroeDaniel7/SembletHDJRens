@@ -1,0 +1,164 @@
+import type { KontrolResultat } from "../mail/kontrol.js";
+import type { Udtraek } from "../mail/types.js";
+import type { TenantConfig } from "../tenant.js";
+import { findEllerOpretAdresse, helAdresse } from "./adresse.js";
+import { findDublet } from "./dublet.js";
+import { MinubaFejl, type Fil, type MinubaKlient } from "./klient.js";
+import { MinubaFil, MinubaOrdre, sammeId } from "./typer.js";
+
+export interface SagInput {
+  udtraek: Udtraek;
+  kontrol: KontrolResultat;
+  /** Rekvisitionen: original-PDF og billeder fra mailen. */
+  filer: Fil[];
+}
+
+export type SagResultat =
+  | { status: "oprettet"; ordreId: string; ordrenr: number }
+  | { status: "dublet"; ordreId: string; ordrenr: number; tilstand: string }
+  | { status: "toer" };
+
+/** Ordren er oprettet, men et senere trin fejlede. Fortsæt med faerdiggoerSag og samme ordreId, ikke med opretSag. */
+export class HalvfaerdigSag extends Error {
+  override name = "HalvfaerdigSag";
+  constructor(
+    readonly ordreId: string,
+    besked: string,
+    options?: ErrorOptions,
+  ) {
+    super(besked, options);
+  }
+}
+
+export function beskrivelse(u: Udtraek, k: Pick<KontrolResultat, "noter" | "akut" | "opfoelgning">): string {
+  const linjer: (string | null)[] = [
+    k.akut ? "AKUT" : null,
+    u.opgave,
+    "",
+    u.lejer ? `Lejer: ${u.lejer}` : null,
+    u.lejerTelefoner.length ? `Lejers telefon: ${u.lejerTelefoner.join(", ")}` : null,
+    u.lejerMail ? `Lejers mail: ${u.lejerMail}` : null,
+    u.lejemaal ? `Lejemål: ${u.lejemaal}` : null,
+    u.bestiltAf || u.bestillerMail ? `Bestilt af: ${[u.bestiltAf, u.bestillerMail].filter(Boolean).join(", ")}` : null,
+    k.opfoelgning ? "Bemærk: det ligner en opfølgning på en tidligere sag" : null,
+    ...k.noter.map((n) => `Bemærk: ${n}`),
+  ];
+  return linjer.filter((l) => l !== null).join("\n");
+}
+
+interface Plan {
+  kunde: { minubaId: string; navn: string; kontaktAdresseId: string };
+  felter: { name: string; clientId: string; orderTypeId: string; departmentId: string; reqno: string; theirref: string | null; description: string };
+  ansvarligId: string;
+  tildeltId: string;
+}
+
+/** Alt, der kan afgøres uden Minuba. Fejler her, før noget er oprettet. */
+function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kontrol: k }: SagInput) {
+  if (!k.sikker) throw new Error("Sagen er ikke godkendt af kontrollerne og må ikke oprettes");
+  const kunde = tenant.kunder.find((x) => x.noegle === u.kundeNoegle);
+  if (!kunde || !u.rekvNr || !u.adresse) throw new Error("Kunde, rekvisitionsnummer eller adresse mangler");
+  const test = klient.tilstand === "testkunde";
+  const maal = test ? tenant.testkunde : kunde;
+  if (!maal.kontaktAdresseId) throw new Error(`${maal.navn} har ingen kontaktadresse i kundeopsætningen`);
+  const bruger = (navn: string) => {
+    const b = tenant.brugere[navn];
+    if (!b) throw new Error(`Brugeren "${navn}" findes ikke i kundeopsætningen`);
+    return b.minubaId;
+  };
+  const plan: Plan = {
+    kunde: { minubaId: maal.minubaId, navn: maal.navn, kontaktAdresseId: maal.kontaktAdresseId },
+    felter: {
+      name: `${test ? "TEST " : ""}${helAdresse(u.adresse)}`,
+      clientId: maal.minubaId,
+      orderTypeId: k.ordretype.id,
+      departmentId: tenant.afdelingId,
+      reqno: u.rekvNr.trim(),
+      theirref: u.bestiltAf,
+      description: beskrivelse(u, k),
+    },
+    ansvarligId: bruger(tenant.tildeling.ansvarlig),
+    tildeltId: bruger(tenant.tildeling.tildelt),
+  };
+  return { plan, kunde, rekvNr: plan.felter.reqno };
+}
+
+/** Dubletkontrol, adresse, kladde, kontrol af felterne og vedhæftning. Godkender aldrig sagen. */
+export async function opretSag(klient: MinubaKlient, tenant: TenantConfig, input: SagInput, nu: Date = new Date()): Promise<SagResultat> {
+  const { plan, kunde, rekvNr } = planlaeg(klient, tenant, input);
+  const dublet = await findDublet(klient, tenant, kunde, rekvNr, input.udtraek.rekvDato, nu);
+  if (dublet) return { status: "dublet", ordreId: dublet.id, ordrenr: dublet.orderNumber, tilstand: dublet.state };
+
+  const adresse = await findEllerOpretAdresse(klient, plan.kunde, input.udtraek);
+  const ordreId = await klient.opret("Order", {
+    ...plan.felter,
+    contactAddressId: plan.kunde.kontaktAdresseId,
+    deliveryAddressId: adresse.id,
+    responsibleId: plan.ansvarligId,
+    userId: [plan.tildeltId],
+  });
+  if (klient.tilstand === "toer") {
+    for (const fil of input.filer) await vedhaeft(klient, ordreId, fil);
+    return { status: "toer" };
+  }
+  return faerdiggoer(klient, tenant, plan, ordreId, input.filer);
+}
+
+/** Tager en sag op igen efter HalvfaerdigSag: kontrollerer ordren og vedhæfter de filer, der mangler. */
+export async function faerdiggoerSag(klient: MinubaKlient, tenant: TenantConfig, input: SagInput, ordreId: string): Promise<SagResultat> {
+  if (klient.tilstand === "toer") throw new Error("En sag kan ikke gøres færdig i tør tilstand");
+  return faerdiggoer(klient, tenant, planlaeg(klient, tenant, input).plan, ordreId, input.filer);
+}
+
+async function faerdiggoer(klient: MinubaKlient, tenant: TenantConfig, plan: Plan, ordreId: string, filer: Fil[]): Promise<SagResultat> {
+  try {
+    const [ordre] = await klient.hentAlle("Order", "orders", MinubaOrdre, { id: ordreId, include: "addresses,employees" });
+    if (!ordre) throw new MinubaFejl("Ordren kan ikke læses tilbage fra Minuba");
+    const afvigelser = findAfvigelser(ordre, plan, tenant);
+    if (afvigelser.length) throw new MinubaFejl(`Ordre ${ordre.orderNumber} har forkerte felter i Minuba: ${afvigelser.join(", ")}`);
+
+    for (const fil of await manglendeFiler(klient, ordreId, filer)) await vedhaeft(klient, ordreId, fil);
+    const mangler = await manglendeFiler(klient, ordreId, filer);
+    if (mangler.length) throw new MinubaFejl(`Ordre ${ordre.orderNumber} mangler ${mangler.length} af ${filer.length} vedhæftninger`);
+    return { status: "oprettet", ordreId: ordre.id, ordrenr: ordre.orderNumber };
+  } catch (e) {
+    throw new HalvfaerdigSag(ordreId, e instanceof Error ? e.message : String(e), { cause: e });
+  }
+}
+
+const vedhaeft = (klient: MinubaKlient, ordreId: string, fil: Fil) => klient.opret("File", { orderId: ordreId, name: fil.navn }, fil);
+
+/** Navne på de felter, der ikke blev, som de skulle. Værdierne er ikke med, for de kan være lejerdata. */
+function findAfvigelser(o: MinubaOrdre, plan: Plan, tenant: TenantConfig): string[] {
+  const f = plan.felter;
+  const tekst = (a: string | null | undefined, b: string | null) => (a ?? "").replace(/\s+/g, " ").trim() === (b ?? "").replace(/\s+/g, " ").trim();
+  const ok: Record<string, boolean> = {
+    tilstand: o.state === "ORDER_DRAFT",
+    kunde: sammeId(o.clientId, f.clientId),
+    overskrift: tekst(o.name, f.name),
+    "rekv.nr.": tekst(o.reqno, f.reqno),
+    "deres ref.": tekst(o.theirref, f.theirref),
+    beskrivelse: tekst(o.description, f.description),
+    ordretype: sammeId(o.orderTypeId, f.orderTypeId),
+    afdeling: sammeId(o.departmentId, f.departmentId),
+    prisgrundlag: o.priceBasis === tenant.prisgrundlag,
+    // Minuba kan kopiere kontaktadressen til ordren, så id'et kan være et andet end det, der blev sendt.
+    kontaktadresse: !!o.contactAddressId,
+    arbejdsadresse: !!o.deliveryAddressId,
+    ansvarlig: sammeId(o.responsibleId, plan.ansvarligId),
+    tildelt: (o.resources ?? []).some((r) => sammeId(r.id, plan.tildeltId)),
+  };
+  return Object.keys(ok).filter((k) => !ok[k]);
+}
+
+/** Navn og størrelse skal passe. To filer med samme navn og størrelse kræver to filer i Minuba. */
+async function manglendeFiler(klient: MinubaKlient, ordreId: string, filer: Fil[]): Promise<Fil[]> {
+  if (!filer.length) return [];
+  const iMinuba = await klient.hentAlle("File", "file", MinubaFil, { orderId: ordreId });
+  return filer.filter((f) => {
+    const i = iMinuba.findIndex((m) => m.name === f.navn && (m.size == null || m.size === f.indhold.byteLength));
+    if (i < 0) return true;
+    iMinuba.splice(i, 1);
+    return false;
+  });
+}

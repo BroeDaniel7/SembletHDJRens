@@ -1,0 +1,104 @@
+{
+  "ordre": {
+    "success": "true",
+    "totalCount": 1,
+    "orders": [
+      {
+        "id": "7CA69A3A-C098-4C2E-B0C5-B5F41DD613D1",
+        "name": "TEST adapter trin 2",
+        "price": null,
+        "quote": true,
+        "reqno": "TEST-0002",
+        "state": "ORDER_DRAFT",
+        "created": "2026-12-22T13:55:59.730+01:00",
+        "updated": "2026-12-22T13:55:59.730+01:00",
+        "clientId": "1DBB9D11-CD39-4180-988B-5166219B30A9",
+        "proposal": false,
+        "theirref": "Test T",
+        "resources": [
+          {
+            "id": "90B0596C-9B79-4D5C-8405-6454B0923EFC",
+            "name": "Daniel Broe"
+          }
+        ],
+        "startDate": null,
+        "closedDate": null,
+        "priceBasis": "EXPENSELINES",
+        "description": "Linje 1: æøå & <test>\nLinje 2",
+        "orderNumber": 25706,
+        "orderTypeId": "BC6518B4-FE0D-4F98-BDE0-460B14D50F11",
+        "departmentId": "2F103D5D-3B82-4B93-85F1-D7E784B61B51",
+        "responsibleId": "90B0596C-9B79-4D5C-8405-6454B0923EFC",
+        "desciptionList": "Rensning af afløb",
+        "contactAddressId": "D1F4F5CE-DF92-44C6-A04D-CCF1392C024C",
+        "deliveryAddressId": "BEB0BE30-7671-4AEC-A83D-1FB884E3740D",
+        "responsibleUserId": "90b0596c-9b79-4d5c-8405-6454b0923efc",
+        "responsibleEmployeeId": "D64FB059-38A8-42DB-BE51-D3CD3530FEC9"
+      }
+    ]
+  },
+  "adresser": {
+    "success": "true",
+    "totalCount": 1,
+    "addresses": [
+      {
+        "id": "BEB0BE30-7671-4AEC-A83D-1FB884E3740D",
+        "EAN": null,
+        "ean": null,
+        "att": null,
+        "city": "Odense C",
+        "name": "TEST arbejdsadresse",
+        "email": null,
+        "phone": null,
+        "state": null,
+        "country": "Danmark",
+        "created": "2026-11-25T14:26:50.196+01:00",
+        "deleted": false,
+        "updated": "2026-11-25T14:26:50.196+01:00",
+        "clientId": "1DBB9D11-CD39-4180-988B-5166219B30A9",
+        "postCode": "5000",
+        "cellPhone": null,
+        "addressType": "DELIVERY",
+        "description": null,
+        "streetAddress": "Testvej 1",
+        "streetAddress2": null
+      }
+    ]
+  },
+  "filer": {
+    "success": "true",
+    "totalCount": 1,
+    "file": [
+      {
+        "id": "FFE7AB9B-C21B-4A71-A660-146B17054A66",
+        "created": "2026-12-22T13:56:18.470+01:00",
+        "name": "test-rekvisition æøå.pdf",
+        "description": null,
+        "createdBy": "HDJKE API",
+        "extension": "pdf",
+        "mimeType": null,
+        "size": 15,
+        "orderId": "7CA69A3A-C098-4C2E-B0C5-B5F41DD613D1",
+        "clientId": null
+      }
+    ]
+  },
+  "oprettet": {
+    "success": "true",
+    "entityid": "7CA69A3A-C098-4C2E-B0C5-B5F41DD613D1"
+  },
+  "afvist": {
+    "errors": [
+      {
+        "message": "Den maksimale sidestørrelse er 1000",
+        "parameter": "limit"
+      }
+    ],
+    "success": "false"
+  },
+  "tomOrdreliste": {
+    "success": "true",
+    "totalCount": 0,
+    "orders": []
+  }
+}

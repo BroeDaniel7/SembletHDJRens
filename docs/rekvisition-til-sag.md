@@ -69,9 +69,9 @@ Regler:
 
 ## 6. Adresser
 
-- Arbejdsadressen oprettes som DELIVERY med `att` = "Lejer: <navn>" og `cellPhone` = første lejertelefon. Søg først blandt kundens adresser (FAB har over 200).
+- Arbejdsadressen oprettes som DELIVERY med `att` = "Lejer: <navn>" og `cellPhone` = første lejertelefon. Søg først blandt kundens adresser (FAB har over 200, AB næsten 2.000).
 - Normalisér: "Vester/Vestre", "1. 1." = "1. sal, dør 1", "3.th", "lejl. 4", "EF".
-- Kontaktadresse = kundens faste kontaktadresse. FAB: adressen med EAN 5790000394524 (id 44B9BB2C-0719-4CD8-A63E-C078BC9AD93A). Minuba kopierer den selv pr. ordre.
+- Kontaktadresse = kundens faste kontaktadresse. FAB: adressen med EAN 5790000394524 (id 44B9BB2C-0719-4CD8-A63E-C078BC9AD93A). Minuba kopierer den selv pr. ordre. AB, Hedelundparken og SAB: se `config/tenants/hdj.json`.
 - Kendt fejl i stamdata: FAB's EAN-adresse står som "Vester Stationsvej 15" (rigtig: Vestre Stationsvej 5).
 
 ## 7. Felter på ordren (HDJ's konventioner)
@@ -142,6 +142,13 @@ Testkunde: "TEST Daniel Broe (API-test)", kundenr. 487, id 1DBB9D11-CD39-4180-98
 - `GET Order` uden `state` giver kun aktive ordrer. `forAllUsers=true` kræver Administrator. `include=addresses,client,employees,department`. `limit=1000` virker.
 - `updatedAfter` skal have fuldt format, fx `2026-10-20T00:00:00.000+01:00`; en ren dato afvises.
 - **`GET Order` ignorerer `clientId`, `reqno`, `page` og `offset`** (testet 17. december 2026): svaret er alle ordrer i tilstanden, sorteret efter ordrenummer, og uden `limit` kun de første 100. Dubletkontrol: ét kald pr. tilstand (aktive, `closed`, `completed`, `rejected`, `orderDraft`) med `forAllUsers=true`, `limit=1000` og `updatedAfter` = dagen før rekvisitionens dato, og filtrér derefter selv på kunde og `reqno` (kun cifre). Tjek, at `totalCount` ikke er større end antallet i svaret.
+- **`start` bladrer** (testet 22. december 2026): `start=1000` springer de første 1000 rækker over. Virker på `Order` og `Address`. `limit` over 1000 afvises. Nødvendigt, for AB har 1.983 adresser, og 120 dages lukkede ordrer er over 1.400.
+- **Fejl kommer med HTTP 200** og `success: "false"` plus `errors` (parameter og besked). `success` er en tekst, ikke en boolean.
+- `GET Order?id=` finder ordren i alle tilstande. En kladde (`ORDER_DRAFT`) står både blandt de aktive og under `orderDraft`.
+- `POST Order` tager også `deliveryAddressId`, `departmentId`, `reqno`, `theirref`, `description`, `responsibleId` og `userId` (tildelt), så `POST Order/User` er ikke nødvendig. Prisgrundlaget bliver EXPENSELINES af sig selv.
+- Med `include=employees` står ansvarlig i `responsibleId` og de tildelte i `resources`. `responsibleEmployeeId` er et andet id.
+- Id'er kommer med skiftende store og små bogstaver. Sammenlign uden forskel.
+- `GET Address` filtrerer på `clientId` og `id`, men ikke på postnummer eller type. `GET File?orderId=` svarer med listen i feltet `file`.
 - Ordretypens navn står i feltet `desciptionList` (stavet sådan).
 - Ingen webhooks og intet kald, der sender en faktura på mail. Polling på `updatedAfter`.
 - Minuba har et testmiljø for registrerede partnere (partner@minuba.com).

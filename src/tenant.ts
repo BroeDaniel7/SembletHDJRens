@@ -30,7 +30,7 @@ export const TenantConfig = z.object({
   brugere: z.record(Bruger),
   tildeling: z.object({ ansvarlig: z.string(), tildelt: z.string() }),
   manuelBehandlingTil: z.string(),
-  testkunde: z.object({ navn: z.string(), minubaId: z.string() }),
+  testkunde: z.object({ navn: z.string(), minubaId: z.string(), kontaktAdresseId: z.string() }),
 });
 export type TenantConfig = z.infer<typeof TenantConfig>;
 export type Kunde = z.infer<typeof Kunde>;
