@@ -9,7 +9,7 @@ import { adresseNoegle, findEllerOpretAdresse } from "../src/minuba/adresse.js";
 import { brugerMail } from "../src/minuba/brugere.js";
 import { findDublet, sammeRekvNr, soegFra } from "../src/minuba/dublet.js";
 import { MinubaFejl, MinubaKlient, type SkriveLog, type SkriveSti, type SkriveTilstand } from "../src/minuba/klient.js";
-import { faerdiggoerSag, HalvfaerdigSag, opretSag, type SagInput } from "../src/minuba/sag.js";
+import { faerdiggoerSag, HalvfaerdigSag, opretSag, ordreLink, type SagInput } from "../src/minuba/sag.js";
 import { FilTokenLager, MinubaLogin } from "../src/minuba/token.js";
 import { MinubaAdresse, MinubaFil, MinubaOrdre } from "../src/minuba/typer.js";
 import { loadTenant } from "../src/tenant.js";
@@ -400,6 +400,11 @@ describe("opret sag", () => {
     expect(klient.tilstand).toBe("kladde");
     expect(m.skrevet("File")).toEqual([]);
   });
+});
+
+it("linket til en sag er som i Minubas web-app", () => {
+  // Kladde 25707 på testkunden.
+  expect(ordreLink("B3F7CBF0-E8E1-4D78-B7BF-0FC5148E5561")).toBe("https://app.minuba.dk/?op=orderdetails&glist=b3f7cbf0-e8e1-4d78-b7bf-0fc5148e5561");
 });
 
 describe("brugerens mail", () => {

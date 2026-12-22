@@ -1,7 +1,7 @@
 import { FilTokenLager, MinubaLogin } from "./token.js";
 import { MinubaKlient, type SkriveLog, type SkriveTilstand } from "./klient.js";
 
-export { opretSag, faerdiggoerSag, HalvfaerdigSag, type SagInput, type SagResultat } from "./sag.js";
+export { opretSag, faerdiggoerSag, ordreLink, HalvfaerdigSag, type SagInput, type SagResultat } from "./sag.js";
 export { brugerMail } from "./brugere.js";
 export { MinubaFejl, MinubaKlient, type Fil, type SkriveLog, type SkriveTilstand } from "./klient.js";
 export { MinubaLoginFejl } from "./token.js";

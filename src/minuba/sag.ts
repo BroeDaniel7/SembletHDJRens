@@ -6,6 +6,9 @@ import { findDublet } from "./dublet.js";
 import { MinubaFejl, type Fil, type MinubaKlient } from "./klient.js";
 import { MinubaFil, MinubaOrdre, sammeId } from "./typer.js";
 
+/** Adressen på sagen i Minubas web-app. Id'et er ordrens id fra API'et, med små bogstaver som i web-appen. */
+export const ordreLink = (ordreId: string): string => `https://app.minuba.dk/?op=orderdetails&glist=${encodeURIComponent(ordreId.toLowerCase())}`;
+
 export interface SagInput {
   udtraek: Udtraek;
   kontrol: KontrolResultat;
