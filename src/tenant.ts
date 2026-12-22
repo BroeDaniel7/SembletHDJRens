@@ -27,7 +27,7 @@ export const TenantConfig = z.object({
   standardOrdretype: z.string(),
   rensOrd: z.array(z.string()),
   ikkeRensOrd: z.array(z.string()),
-  brugere: z.record(Bruger),
+  brugere: z.record(z.string(), Bruger),
   tildeling: z.object({ ansvarlig: z.string(), tildelt: z.string() }),
   manuelBehandlingTil: z.string(),
   testkunde: z.object({ navn: z.string(), minubaId: z.string(), kontaktAdresseId: z.string() }),

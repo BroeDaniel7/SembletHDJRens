@@ -75,7 +75,7 @@ test/regler.test.ts       anonymiserede rigtige rekvisitioner + fejltilfælde
 test/private.test.ts      rigtige PDF'er i fixtures/private (springes over, hvis mappen mangler)
 ```
 
-Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden, kræver nøgler i `.env`). Kræver Node 22, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
+Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden, kræver nøgler i `.env`). Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
 
 Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
 

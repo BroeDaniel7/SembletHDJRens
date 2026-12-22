@@ -59,14 +59,12 @@ export interface KlientOpsaetning {
   pause?: (ms: number) => Promise<void>;
 }
 
-const Svar = z
-  .object({
-    success: z.union([z.string(), z.boolean()]).optional(),
-    totalCount: z.number().optional(),
-    entityid: z.string().optional(),
-    errors: z.array(z.object({ message: z.string().optional(), parameter: z.string().optional() }).passthrough()).optional(),
-  })
-  .passthrough();
+const Svar = z.looseObject({
+  success: z.union([z.string(), z.boolean()]).optional(),
+  totalCount: z.number().optional(),
+  entityid: z.string().optional(),
+  errors: z.array(z.looseObject({ message: z.string().optional(), parameter: z.string().optional() })).optional(),
+});
 type Svar = z.infer<typeof Svar>;
 
 function formdata(p: Parametre): URLSearchParams {
@@ -91,7 +89,7 @@ export class MinubaKlient {
    * Henter alle rækker. Minuba bladrer med `start` (antal rækker, der springes over); `page` og `offset` ignoreres.
    * Kommer der færre rækker end totalCount, er svaret ufuldstændigt, og så er en fejl bedre end en overset dublet.
    */
-  async hentAlle<T extends z.ZodTypeAny>(sti: string, felt: string, type: T, parametre: Parametre = {}): Promise<z.output<T>[]> {
+  async hentAlle<T extends z.ZodType>(sti: string, felt: string, type: T, parametre: Parametre = {}): Promise<z.output<T>[]> {
     const raekker = new Map<string, z.output<T>>();
     let laest = 0;
     for (;;) {
