@@ -1,0 +1,161 @@
+# Semblet · modul 1: rekvisitionsmails bliver til sager i Minuba
+
+Startfil for Claude Code. Læs den først, og hold den opdateret, når noget ændrer sig. Opdateret 22. december 2026.
+
+Projektejer er Daniel Broe. Svar og skriv på dansk. Mere baggrund ligger i `docs/`:
+- `docs/rekvisition-til-sag.md`: domæneviden. Formater, kundeliste med Minuba-id'er, udtræksskema, dubletkontrol, ordrefelter, mail efter oprettelse, Minuba-API-fakta, kanttilfælde og go-live.
+- `docs/arkitektur-kvm2-fuld.md`: det fulde arkitekturdokument fra 10.-12. december. Sikkerhed, netværk, drift og backup gælder. Afsnittene om AI og agent er forældede; her gælder denne fil.
+- `docs/reference/`: de midlertidige Supabase-funktioner til Minuba og Microsoft, som virker og kan bruges som opskrift.
+- claude.ai-projektet "HDJKE" har de samme dokumenter plus mødereferater. Repoet er den gældende kilde for kode og teknik.
+
+## Formål
+
+Semblet er Daniels egen platform til håndværkere. HDJ Kloak & Entreprenør ApS (HDJ) er kunde nummer 1. Modul 1 er første del af HDJ's rensningsapp.
+
+Boligselskaber sender rekvisitioner (rensning og spuling af afløb) til den fælles postkasse spuling@hdjke.dk. I dag opretter kontoret sagerne i Minuba (HDJ's ordresystem) manuelt og typisk 6-14 dage efter jobbet. Modul 1 skal:
+
+1. hente nye mails i spuling@ hvert 15. minut,
+2. læse rekvisitionen med faste regler,
+3. kontrollere resultatet og lave dubletkontrol i Minuba,
+4. oprette sagen som kladde i Minuba med rekvisitionen vedhæftet og tildele den,
+5. markere mailen som læst og flytte den til mappen "Behandlet",
+6. sende en besked til den tildelte (ansvarlig i Cc) fra daniel@hdjke.dk med sagsnummer og link,
+7. sende alt, der ikke er sikkert, til manuel behandling med årsagen i klart sprog.
+
+Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en dyr "kald AI på alt"-løsning.
+
+## Arbejdsregler (skal overholdes)
+
+- **Regler først.** Almindelig kode gør arbejdet. Claude API (Sonnet) er kun reserve, når reglerne ikke er sikre. Der bruges ingen agent i drift. Log aldrig ind på AI-chattjenester gennem en browser.
+- **Minuba:** opret kun kladder (ORDER_DRAFT). Godkend aldrig, fakturér aldrig, og send aldrig mails til HDJ's kunder uden Daniels udtrykkelige ok. Under udvikling: dry-run eller testkunden "TEST Daniel Broe (API-test)" (kundenr. 487, id `1DBB9D11-CD39-4180-988B-5166219B30A9`). Spørg Daniel, før noget oprettes på en rigtig kunde.
+- **Tildeling:** Daniel er ansvarlig og tildelt på alle sager, indtil Daniel siger til. Derefter Henrik Berg som standard. Mails om manuel behandling går til Daniel i testperioden, senere til Jesper.
+- **Persondata:** lejernavne, telefonnumre og adresser hører hjemme i Minuba, ikke i git, logs eller dokumenter. Rigtige rekvisitioner ligger kun i `fixtures/private/` (i `.gitignore`). Testfixtures i `fixtures/mail/` er anonymiserede. Loggen gemmer vej, årsag, rekv.nr. og ordrenr., ikke mailens indhold.
+- **Hemmeligheder** kommer aldrig i git eller chat. De ligger i `.env` lokalt og i `/srv/app/.env` på serveren. Kodeord, der står i mails, gentages aldrig.
+- **Det kundespecifikke er data** (`config/tenants/<kunde>.json`), og reglerne pr. format er kode.
+- **Alle tests skal bestå** (GitHub Actions), før der deployes. Et nyt format får en ny regel og en ny test med facit fra den ordre, HDJ selv har oprettet i Minuba.
+- Skriv nye beslutninger og fund ind i denne fil eller i `docs/`.
+
+## Status pr. 22. december 2026
+
+| Trin | Indhold | Status |
+| --- | --- | --- |
+| 1 | Skelet, udtræksskema, læseregler for AB, FAB og SAB, kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
+| 2 | Minuba-adapter | Mangler |
+| 3 | Microsoft Graph-adapter | Mangler (adgangen er testet og virker) |
+| 4 | Claude-reserve og mail om manuel behandling | Mangler |
+| 5 | Worker, database, log og skyggetilstand | Mangler |
+| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
+| 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Mangler |
+
+Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
+
+## Kodebasen
+
+```
+config/tenants/hdj.json   kundeliste, rekv.nr.-mønstre, ordretyper med søgeord, rens/ikke-rens-ord, brugere, tildeling
+src/tenant.ts             indlæser og validerer kundeopsætningen (zod)
+src/mail/types.ts         MailInput og udtræksskemaet (zod), som både regler og Claude skal udfylde
+src/mail/rules/ab.ts      Arbejdernes Boligforening (PDF), "Faktura skal stiles" vinder
+src/mail/rules/fab.ts     FAB (PDF, kun side 1)
+src/mail/rules/sab.ts     SAB (ren mailtekst fra noreply@sab.dk)
+src/mail/laes.ts          lag 1: vælg regel ud fra afsender; ukendt kunde/format giver en årsag
+src/mail/kontrol.ts       lag 2: kontrollerne, årsager i klart sprog, noter, ordretypeforslag, akut, opfølgning
+src/mail/kunde.ts         oprindelig afsender i videresendte mails, kunde ud fra afsender og fakturamodtager
+src/mail/vurder.ts        rensesag eller ej, ordretype (agent-viden afsnit 8)
+src/mail/pdf.ts           pdftotext -layout og Tesseract (dansk)
+test/regler.test.ts       anonymiserede rigtige rekvisitioner + fejltilfælde
+test/private.test.ts      rigtige PDF'er i fixtures/private (springes over, hvis mappen mangler)
+```
+
+Kommandoer: `npm ci`, `npm run check` (typecheck og tests). Kræver Node 22, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
+
+Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
+
+## Det, der mangler (trin 2-7)
+
+### Trin 2: Minuba-adapter (`src/minuba/`)
+- OAuth: `POST https://auth.minuba.dk/oauth2/token` med Basic-auth `MINUBA_CLIENT_ID:MINUBA_CLIENT_SECRET` og `grant_type=refresh_token`. Gem det nye refresh-token, når det kommer (se `docs/reference/supabase-minuba-api-write.ts`). API: `https://app.minuba.dk/api/1`.
+- Dubletkontrol: `GET Order` ignorerer `clientId`, `reqno`, `page` og `offset`. Lav ét kald pr. tilstand (aktive uden `state`, `closed`, `completed`, `rejected`, `orderDraft`) med `forAllUsers=true`, `limit=1000` og `updatedAfter` = dagen før rekvisitionen i fuldt format (`2026-11-25T00:00:00.000+01:00`). Filtrér selv på kunde og rekv.nr. (kun cifre), og tjek, at `totalCount` ikke overstiger antallet i svaret. Gem gerne et lokalt indeks i Postgres.
+- Adresse: søg blandt kundens adresser (FAB har over 200), ellers `POST Address` som DELIVERY med `att` = "Lejer: <navn>" og `cellPhone` = første lejertelefon. Kontaktadresse = kundens faste (FAB: `44B9BB2C-0719-4CD8-A63E-C078BC9AD93A`).
+- Kladde: `POST Order` kræver `name`, `clientId`, `orderTypeId`, `contactAddressId` og bliver ORDER_DRAFT. Sæt afdeling, `reqno`, `theirref`, beskrivelse, prisgrundlag EXPENSELINES, ansvarlig og tildelt (`POST Order/User`). Læs ordren tilbage og kontroller felterne.
+- Vedhæftning: `POST File` som multipart/form-data med `file1` og `orderId`.
+- Brugernes mail: `GET User` (feltet `email`).
+- Link til sagen i Minuba: formatet er ikke fundet endnu. Find det i Minubas web-app.
+- Skrivekald logges uden filindhold. Dry-run-tilstand, hvor kald logges men ikke sendes.
+- Tests mod optagede svar (ingen netværk i CI). Integrationstest mod testkunde 487 lokalt.
+
+### Trin 3: Microsoft Graph-adapter (`src/graph/`)
+- App-registrering "HDJ Spuling Agent (pilot)" i HDJ's Entra: client id `ac114eb0-691d-4ed4-ad5f-5e97c8563683`, tenant `6cb996ab-5248-411d-b5b7-3c71005fc448`. Delegerede rettigheder User.Read, offline_access, Mail.ReadWrite.Shared, Mail.Send. Administratorgodkendt af Techno-Design 17. december.
+- Logger ind som daniel@hdjke.dk, som har fuld adgang til den fælles postkasse spuling@hdjke.dk. Daniel har ikke administratorrettigheder i HDJ's M365.
+- Token: `POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token` med `grant_type=refresh_token`, `client_id`, `client_secret` og scope `offline_access User.Read Mail.ReadWrite.Shared Mail.Send`. Gem det nye refresh-token. Fejler fornyelsen, skal Daniel have en fejlmail; han logger så ind igen via login-flowet.
+- Nye mails: `GET /users/spuling@hdjke.dk/mailFolders/inbox/messages` (eller delta-forespørgsel). Vedhæftninger: `GET .../messages/{id}/attachments`.
+- **Mailens Graph-id skifter, når den flyttes.** Brug `internetMessageId` som nøgle for "behandles kun én gang".
+- Markér læst: `PATCH /users/spuling@hdjke.dk/messages/{id}` med `{"isRead": true}`. Flyt: `POST .../messages/{id}/move` med `destinationId` = id'et på "Behandlet" i roden af postkassen. Der findes en anden "Behandlet" under Deleted Items, så slå op i roden og gem id'et.
+- Send: `POST /me/sendMail` (fra daniel@). Til den tildelte, ansvarlig i Cc, én mail hvis samme person. Emne "Ny rensesag <ordrenr.>: <arbejdsadresse> – <kort opgave>", "AKUT: " foran ved akutte sager. Én gang pr. ordre.
+- Mails i tvivl bliver ulæste i indbakken. Alt testet 18. december (se `docs/reference/supabase-m365-api.ts`).
+- Login-flowet (authorization code) ligger midlertidigt i Supabase (`docs/reference/supabase-m365-auth.ts`) med redirect `https://vvgcutowvwwyswagznjk.supabase.co/functions/v1/m365-auth`. Når appen får et domæne, flyttes redirect-adressen i Entra til appen.
+
+### Trin 4: Claude-reserve og manuel behandling
+- Kun når reglerne ikke er sikre: ét kald pr. mail til `claude-sonnet-5-5`, uden værktøjer, kort instruks, svar i udtræksskemaet (`src/mail/types.ts`) som JSON. PDF og billeder sendes direkte, så OCR ikke er nødvendig her. Kald må køre samtidig.
+- Svaret skal bestå de samme kontroller (`kontroller()`).
+- Afbryder og loft: kan slås fra i opsætningen. Loft 10 dollars om måneden i Claude Console (skøn 2,50-4,50 dollars). Er Claude nede eller over loftet, går mailen til manuel behandling.
+- Manuel behandling: opret intet, lad mailen være ulæst, send én mail pr. rekvisition med årsagen fra `kontrol.fejl` og rekvisitionen vedhæftet. "Ikke en rensesag" får samme slags mail. Dublet: log og stop.
+- Mails, der endte hos Claude eller som manuelle, gemmes som næste eksempler i en privat mappe (persondata).
+
+### Trin 5: Worker og database
+- Kørsel hvert 15. minut. Tilstande: `skygge` (læser og logger, hvad den ville gøre; ændrer intet), `kladde` (opretter kladder), senere `drift`. Start i skygge.
+- Postgres-tabel med én række pr. mail: internetMessageId, modtaget, kunde, rekv.nr., vej (regel, claude, manuel, dublet, ikke_rens), årsag, ordrenr., tidspunkt for besked. Ingen lejerdata.
+- Idempotent: en mail behandles én gang, en besked sendes én gang pr. ordre, et nyt forsøg efter fejl må ikke give dobbeltsager.
+- Fejl (token udløbet, Minuba nede) giver én fejlmail til Daniel. HDJ falder tilbage på papir.
+- Mål: andel klaret med regler, med Claude og manuelt, og antal fejl.
+
+### Trin 6: Docker, CI og deploy
+- Docker-image med Node 22, poppler-utils og tesseract-ocr-dan. Compose med worker og Postgres (eller den fælles Postgres på serveren).
+- GitHub Actions: typecheck og tests ved hvert push; image til GHCR kun når testene består.
+- Serveren henter selv nye images (systemd-timer med `docker compose pull && docker compose up -d` eller en runner, der kun kalder ud). Ingen indgående porte.
+- Flyt tokens fra Supabase til serveren: Minuba-refresh-token ligger i tabellen `minuba_tokens` (id `default`), Microsoft-refresh-token i `m365_tokens` (id `default`). Læs dem med Supabase-MCP/SQL, og læg dem direkte i serverens `.env` eller database, aldrig i git eller chat.
+
+### Trin 7: Kontrol
+- Alle tests grønne. Tør-kørsel i skyggetilstand mod spuling@ i 1-2 uger, sammenlignet med det, kontoret opretter. Gennemgang af hemmeligheder, logs og adgang.
+
+## Integrationer og konti
+
+| Tjeneste | Hvad | Status |
+| --- | --- | --- |
+| Minuba (HDJ) | REST API med OAuth2, Daniels admin-bruger (scope Administrator). Skrivninger vises som Daniel Broe, filer som "HDJKE API" | Virker via Supabase. Client secret har stået i en chat, så skift den, når den flyttes |
+| Microsoft 365 (HDJ) | Graph, delegeret som daniel@hdjke.dk, postkasse spuling@hdjke.dk | Virker via Supabase, testet 18. december |
+| Claude API | Sonnet som reserve, egen Console-organisation, loft 10 dollars om måneden | API-nøgle er ikke oprettet endnu |
+| Supabase "Minuba API" (`vvgcutowvwwyswagznjk`, eu-west-1, gratis plan) | Kun test og Minuba-arkivet. Funktioner: `minuba-api-get`, `minuba-api-write` (hvidliste og log i `minuba_write_log`), `m365-auth`, `m365-api`. SQL: `select public.minuba_call('<funktion>', '<json>'::jsonb)`, svar i `net._http_response` | Bruges ikke i drift. Gratis plan har 5 GB udgående trafik om måneden |
+| GitHub | Repo `BroeDaniel7/SembletHDJRens` (privat) | Oprettet 22. december |
+
+Kontakter (roller): Jesper Nielsen er direktør hos HDJ og får tvivlssager. Henrik Berg er hovedansvarlig for rensesager. Mette Nielsen er på kontoret. Techno-Design (Bo Christensen) er HDJ's IT-leverandør og administrator af M365.
+
+## Hostinger KVM 2: server og sikkerhed
+
+Status 22. december: KVM 2 er købt, men ikke sat op. Domænet er ikke købt. Opsætningen af serveren hører til en separat opgave, men modul 1 skal kunne deployes på den. Fuld beskrivelse: `docs/arkitektur-kvm2-fuld.md`.
+
+- **Server:** Hostinger KVM 2, 2 vCPU, 8 GB RAM, 100 GB NVMe, datacenter i Tyskland. Ubuntu 24.04 LTS uden kontrolpanel. Intet grafikkort, så ingen lokal sprogmodel.
+- **Adgang:** SSH kun med nøgle og kun over WireGuard. Brugeren `deploy` med `sudo`. Root-login og adgangskoder slået fra. Claude Code kører på Daniels pc og arbejder på serveren over WireGuard; ingen AI-værktøjer eller nøgler på selve serveren.
+- **Netværk:** Eneste åbne port udefra er WireGuard (UDP 51820), både i Hostingers firewall (hPanel) og i UFW. Brugere når appen gennem Cloudflare Tunnel (`cloudflared` kalder ud). Docker går uden om UFW for udgivne porte, så ingen container udgiver porte mod internettet; interne porte bindes til `127.0.0.1` eller Dockers egne netværk.
+- **Hærdning:** UFW, CrowdSec, unattended-upgrades, Lynis, ClamAV kun til bilag, Monarx valgfri. Alt gratis eller open source.
+- **Nødadgang:** Hostingers browserkonsol i hPanel, beskyttet af kontoens totrinsbekræftelse.
+- **Hemmeligheder:** `/srv/app/.env` med rettighed 600 og ejet af `deploy`: `MINUBA_CLIENT_ID`, `MINUBA_CLIENT_SECRET`, Minuba-refresh-token, `M365_CLIENT_SECRET`, Microsoft-refresh-token, `ANTHROPIC_API_KEY`, databasens kodeord. GHCR-token kun med læseret til pakker.
+- **Udgående trafik** for modul 1: login.microsoftonline.com, graph.microsoft.com, auth.minuba.dk, app.minuba.dk, api.anthropic.com, ghcr.io.
+- **Database:** PostgreSQL i Docker, egen database og bruger til modul 1. Kunde-id og rækkesikkerhed, når der kommer flere kunder.
+- **Backup:** pgBackRest med WAL-arkivering og Restic til Cloudflare R2 (gratis op til 10 GB) og en kopi på Daniels pc. Mål: højst 5 minutters datatab og genopretning på en ny server inden for 4 timer.
+- **Genopbygning:** server, containere og konfiguration beskrives i git (Ansible og Compose), så serveren kan bygges forfra.
+- **Betaling:** kun KVM 2 og Claude-abonnementet (Pro). Undtagelser: domænet og Claude API-reserven.
+
+## Domæne
+
+Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det er ledigt. Hostingers gratis domæne dækker ikke .com (0,01 dollar første år, derefter 19,99 dollars om året), og de gratis endelser er dyre efter første år. Anbefaling: køb semblet.com hos Cloudflare Registrar til kostpris (ca. 10,50 dollars om året), da Cloudflare alligevel bruges til DNS og tunnel. **Ikke købt endnu.** Workeren i modul 1 kalder kun ud og behøver ikke domæne. Domænet skal være på plads, før appen får en brugerflade og passkeys, fordi passkeys og installerede webapps er bundet til domænet.
+
+## Åbne punkter
+
+- Link-formatet til en sag i Minuba (til beskeden).
+- Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
+- Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
+- Formater, der ikke er set endnu: Barfoed (skærmbilleder, OCR ikke testet), BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
+- Hvornår sagerne skal til Henrik, og hvornår mails om manuel behandling skal til Jesper. Daniel beslutter.
+- Skift til egen identitet for appen med afsender spuling@ (programrettigheder begrænset til den ene postkasse), før Henrik bliver standard. Kræver Techno-Design.
+- Gratisplanen i Supabase pauser projekter ved inaktivitet. Ikke et problem, når driften er flyttet.
