@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { graphFraMiljoe, hentMails, markerBehandlet, sendMail, type GraphLog } from "../src/graph/index.js";
+import { kontroller } from "../src/mail/kontrol.js";
 import { laesMedRegler } from "../src/mail/laes.js";
+import type { MailInput } from "../src/mail/types.js";
 import { loadTenant } from "../src/tenant.js";
 
 // Rammer den rigtige postkasse. Køres lokalt:
@@ -11,6 +13,21 @@ const koer = process.env.GRAPH_INTEGRATION;
 if (koer && existsSync(".env")) process.loadEnvFile(".env");
 const tenant = loadTenant("config/tenants/hdj.json");
 
+/** Resultatet uden persondata. En mail, som Daniel har videresendt fra en privat konto, læses også, som om den var videresendt fra HDJ. */
+function resultat(mail: MailInput): string {
+  let r = laesMedRegler(mail, tenant);
+  let laest = mail;
+  let note = "";
+  if (r.status === "ingen_regel" && !mail.from.includes(`@${tenant.egneDomaener[0]}`)) {
+    laest = { ...mail, from: `test@${tenant.egneDomaener[0]}` };
+    r = laesMedRegler(laest, tenant);
+    note = " (læst som videresendt)";
+  }
+  if (r.status === "ingen_regel") return `ingen regel${note}: ${r.aarsag.replace(/[^\s(]+@/g, "…@")}`;
+  const k = kontroller(r.udtraek, laest, tenant);
+  return `format ${r.udtraek.format}, rekv.nr. ${r.udtraek.rekvNr}, ${k.sikker ? "sikker" : `${k.fejl.length} fejl i kontrollen`}${note}`;
+}
+
 it.skipIf(!koer)("læser postkassen uden at ændre noget", { timeout: 120_000 }, async () => {
   const log: GraphLog[] = [];
   const g = graphFraMiljoe(process.env, tenant, "laes", (l) => log.push(l));
@@ -19,8 +36,7 @@ it.skipIf(!koer)("læser postkassen uden at ændre noget", { timeout: 120_000 },
   for (const [navn, mappe] of [["Indbakke", undefined], ["Behandlet", "Behandlet"]] as const) {
     for await (const m of hentMails(g, { mappe })) {
       antal[navn]++;
-      const r = laesMedRegler(m.input, tenant);
-      linjer.push(`${navn}: ${m.filer.length} filer, ${r.status === "laest" ? `format ${r.udtraek.format}, rekv.nr. ${r.udtraek.rekvNr}` : "ingen regel"}`);
+      linjer.push(`${navn}: ${m.filer.length} filer, ${resultat(m.input)}`);
       // Slår mailen op på internetMessageId. I læsetilstand logges det kun.
       await markerBehandlet(g, m.internetMessageId);
     }
