@@ -10,8 +10,9 @@ import { brugerMail } from "../src/minuba/brugere.js";
 import { findDublet, sammeRekvNr, soegFra } from "../src/minuba/dublet.js";
 import { MinubaFejl, MinubaKlient, type SkriveLog, type SkriveSti, type SkriveTilstand } from "../src/minuba/klient.js";
 import { faerdiggoerSag, HalvfaerdigSag, opretSag, ordreLink, type SagInput } from "../src/minuba/sag.js";
-import { FilTokenLager, MinubaLogin } from "../src/minuba/token.js";
+import { MinubaLogin } from "../src/minuba/token.js";
 import { MinubaAdresse, MinubaFil, MinubaOrdre } from "../src/minuba/typer.js";
+import { FilTokenLager } from "../src/oauth.js";
 import { loadTenant } from "../src/tenant.js";
 
 const tenant = loadTenant("config/tenants/hdj.json");
@@ -133,17 +134,17 @@ describe("login", () => {
   it("afvist login giver en fejl uden hemmeligheder", async () => {
     const f = async () => svar({ error: "invalid_grant", refresh_token: "gammelt" }, 400);
     const login = new MinubaLogin({ clientId: "id", clientSecret: "hem", lager: lager(), fetch: f as unknown as typeof fetch });
-    await expect(login.accessToken()).rejects.toThrow(/^Minuba afviste login \(HTTP 400\)$/);
+    await expect(login.accessToken()).rejects.toThrow(/^Minuba afviste login \(HTTP 400, invalid_grant\)$/);
   });
 
   it("filen vinder over start-tokenet og kan kun læses af ejeren", async () => {
     const sti = join(mkdtempSync(join(tmpdir(), "minuba-")), "under", "token");
-    const l = new FilTokenLager(sti, "start");
+    const l = new FilTokenLager(sti, "start", "MINUBA_REFRESH_TOKEN");
     expect(await l.hent()).toBe("start");
     await l.gem("nyt");
-    expect(await new FilTokenLager(sti, "start").hent()).toBe("nyt");
+    expect(await new FilTokenLager(sti, "start", "MINUBA_REFRESH_TOKEN").hent()).toBe("nyt");
     if (process.platform !== "win32") expect(statSync(sti).mode & 0o777).toBe(0o600);
-    await expect(new FilTokenLager("/findes/ikke").hent()).rejects.toThrow(/MINUBA_REFRESH_TOKEN/);
+    await expect(new FilTokenLager("/findes/ikke", undefined, "MINUBA_REFRESH_TOKEN").hent()).rejects.toThrow(/MINUBA_REFRESH_TOKEN/);
   });
 });
 

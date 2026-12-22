@@ -1,9 +1,10 @@
 import type { KontrolResultat } from "../mail/kontrol.js";
 import type { Udtraek } from "../mail/types.js";
+import type { Fil } from "../fil.js";
 import type { TenantConfig } from "../tenant.js";
 import { findEllerOpretAdresse, helAdresse } from "./adresse.js";
 import { findDublet } from "./dublet.js";
-import { MinubaFejl, type Fil, type MinubaKlient } from "./klient.js";
+import { MinubaFejl, type MinubaKlient } from "./klient.js";
 import { MinubaFil, MinubaOrdre, sammeId } from "./typer.js";
 
 /** Adressen på sagen i Minubas web-app. Id'et er ordrens id fra API'et, med små bogstaver som i web-appen. */

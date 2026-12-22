@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:minuba": "vitest run --config vitest.minuba.config.ts",
+    "test:graph": "vitest run --config vitest.graph.config.ts",
+    "test:graph:send": "vitest run --config vitest.graph.config.ts --mode send",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
