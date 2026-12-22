@@ -2,5 +2,6 @@ node_modules/
 dist/
 .env
 *.env
+.tokens/
 # Rigtige rekvisitioner med persondata. Må aldrig i git.
 fixtures/private/

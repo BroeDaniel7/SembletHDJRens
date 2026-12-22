@@ -9,6 +9,7 @@
       "noegle": "ab",
       "navn": "ARBEJDERNES BOLIGFORENING",
       "minubaId": "3929585f-7843-4a87-b195-842a47d81710",
+      "kontaktAdresseId": "3CF6F6E4-A2FC-4B12-842D-ABD6E9E1D951",
       "afsendere": ["@abodense.dk"],
       "format": "AB",
       "rekvMoenster": "^1[34]\\d{4}$"
@@ -17,6 +18,7 @@
       "noegle": "hedelund",
       "navn": "ANDELSBOLIGF. HEDELUNDPARKEN",
       "minubaId": "ff2d0db7-1c4c-46dd-bd5f-3377e661ad87",
+      "kontaktAdresseId": "3EFC2822-2DAC-47A5-A877-3518EA34C990",
       "afsendere": [],
       "fakturaTilIndeholder": "HEDELUND",
       "format": "AB",
@@ -35,6 +37,7 @@
       "noegle": "sab",
       "navn": "Sydfyns Almene Boliger",
       "minubaId": "f2a5f6da-020b-4b9f-90ea-4f35dba86283",
+      "kontaktAdresseId": "53C7C127-3F98-4351-9333-9A742A5E42F4",
       "afsendere": ["noreply@sab.dk"],
       "format": "SAB",
       "rekvMoenster": "^R\\d{9}$"
@@ -82,5 +85,5 @@
   },
   "tildeling": { "ansvarlig": "daniel", "tildelt": "daniel" },
   "manuelBehandlingTil": "daniel",
-  "testkunde": { "navn": "TEST Daniel Broe (API-test)", "minubaId": "1DBB9D11-CD39-4180-988B-5166219B30A9" }
+  "testkunde": { "navn": "TEST Daniel Broe (API-test)", "minubaId": "1DBB9D11-CD39-4180-988B-5166219B30A9", "kontaktAdresseId": "D1F4F5CE-DF92-44C6-A04D-CCF1392C024C" }
 }

@@ -40,7 +40,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | Trin | Indhold | Status |
 | --- | --- | --- |
 | 1 | Skelet, udtræksskema, læseregler for AB, FAB og SAB, kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
-| 2 | Minuba-adapter | Mangler |
+| 2 | Minuba-adapter | **Færdig.** 51 tests uden netværk og en integrationstest mod testkunden, bestået 22. december |
 | 3 | Microsoft Graph-adapter | Mangler (adgangen er testet og virker) |
 | 4 | Claude-reserve og mail om manuel behandling | Mangler |
 | 5 | Worker, database, log og skyggetilstand | Mangler |
@@ -63,26 +63,40 @@ src/mail/kontrol.ts       lag 2: kontrollerne, årsager i klart sprog, noter, or
 src/mail/kunde.ts         oprindelig afsender i videresendte mails, kunde ud fra afsender og fakturamodtager
 src/mail/vurder.ts        rensesag eller ej, ordretype (agent-viden afsnit 8)
 src/mail/pdf.ts           pdftotext -layout og Tesseract (dansk)
+src/minuba/token.ts       login med refresh-token, og hvor det nyeste token gemmes
+src/minuba/klient.ts      læse- og skrivekald, tilstande (toer, testkunde, kladde), log
+src/minuba/dublet.ts      dubletkontrol
+src/minuba/adresse.ts     find eller opret arbejdsadressen
+src/minuba/sag.ts         opret kladden, kontrollér felterne, vedhæft rekvisitionen
+src/minuba/brugere.ts     brugernes mailadresser
+test/minuba.test.ts       adapteren mod et efterlignet Minuba og optagede svar (fixtures/minuba)
+test/minuba.integration.test.ts  mod testkunde 487, kun med npm run test:minuba
 test/regler.test.ts       anonymiserede rigtige rekvisitioner + fejltilfælde
 test/private.test.ts      rigtige PDF'er i fixtures/private (springes over, hvis mappen mangler)
 ```
 
-Kommandoer: `npm ci`, `npm run check` (typecheck og tests). Kræver Node 22, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
+Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden, kræver nøgler i `.env`). Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
 
 Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
 
-## Det, der mangler (trin 2-7)
+## Trinene i detaljer (trin 2-7)
 
-### Trin 2: Minuba-adapter (`src/minuba/`)
-- OAuth: `POST https://auth.minuba.dk/oauth2/token` med Basic-auth `MINUBA_CLIENT_ID:MINUBA_CLIENT_SECRET` og `grant_type=refresh_token`. Gem det nye refresh-token, når det kommer (se `docs/reference/supabase-minuba-api-write.ts`). API: `https://app.minuba.dk/api/1`.
-- Dubletkontrol: `GET Order` ignorerer `clientId`, `reqno`, `page` og `offset`. Lav ét kald pr. tilstand (aktive uden `state`, `closed`, `completed`, `rejected`, `orderDraft`) med `forAllUsers=true`, `limit=1000` og `updatedAfter` = dagen før rekvisitionen i fuldt format (`2026-11-25T00:00:00.000+01:00`). Filtrér selv på kunde og rekv.nr. (kun cifre), og tjek, at `totalCount` ikke overstiger antallet i svaret. Gem gerne et lokalt indeks i Postgres.
-- Adresse: søg blandt kundens adresser (FAB har over 200), ellers `POST Address` som DELIVERY med `att` = "Lejer: <navn>" og `cellPhone` = første lejertelefon. Kontaktadresse = kundens faste (FAB: `44B9BB2C-0719-4CD8-A63E-C078BC9AD93A`).
-- Kladde: `POST Order` kræver `name`, `clientId`, `orderTypeId`, `contactAddressId` og bliver ORDER_DRAFT. Sæt afdeling, `reqno`, `theirref`, beskrivelse, prisgrundlag EXPENSELINES, ansvarlig og tildelt (`POST Order/User`). Læs ordren tilbage og kontroller felterne.
-- Vedhæftning: `POST File` som multipart/form-data med `file1` og `orderId`.
-- Brugernes mail: `GET User` (feltet `email`).
-- Link til sagen i Minuba: formatet er ikke fundet endnu. Find det i Minubas web-app.
-- Skrivekald logges uden filindhold. Dry-run-tilstand, hvor kald logges men ikke sendes.
-- Tests mod optagede svar (ingen netværk i CI). Integrationstest mod testkunde 487 lokalt.
+### Trin 2: Minuba-adapter (`src/minuba/`): færdig
+Sådan virker den, og det skal trin 5 vide:
+- **Start:** `minubaFraMiljoe(process.env, tilstand)` giver en klient. Tilstande: `toer` (standard: læser, men skriver ikke), `testkunde` (alt lægges på testkunde 487 med "TEST" foran) og `kladde` (rigtige kunder). Skyggetilstand i workeren = `toer`.
+- **Opret:** `opretSag()` laver dubletkontrol, finder eller opretter adressen, opretter kladden, læser den tilbage, kontrollerer felterne og vedhæfter rekvisitionen. Svaret er `oprettet`, `dublet` eller `toer`.
+- **Fejl efter oprettelsen:** `HalvfaerdigSag` har `ordreId`. Gem det, og kald `faerdiggoerSag()` næste gang, ikke `opretSag()`.
+- **Skrivekald uden svar:** `MinubaFejl` med `uvist = true`. Kladden kan være oprettet. Næste kørsel finder den som `dublet` i tilstanden ORDER_DRAFT. Er det workerens egen mail uden gemt ordrenr., skal den gøres færdig med `faerdiggoerSag()`, ellers mangler rekvisitionen.
+- **Klienten kan kun oprette** adresser, ordrer og filer. Godkendelse, fakturering og sletning findes ikke i koden. Skrivekald prøves aldrig igen automatisk.
+- **Log:** id'er, rekv.nr. og feltnavne. Aldrig navne, telefonnumre, adresser eller filindhold.
+- **Adresse:** en af kundens adresser genbruges kun ved entydigt match, og kun hvis den ikke har en anden lejers navn eller telefon. Nye adresser oprettes uden `clientId`, så lejeren kun står på ordren og ikke i kundens adresseliste.
+- **Dublet:** AB og Hedelundparken deler nummerserie, så et nummer hos den ene tæller også for den anden.
+- **Kontaktadresse** er fast pr. kunde i `config/tenants/hdj.json`. Kunder uden (Barfoed, BOSERA, Odense Boligselskab) giver en fejl, før noget oprettes. Find den i `GET Client?id=` (feltet `lastUsedContactAddressId`).
+- **Token:** det nyeste refresh-token gemmes i `MINUBA_TOKEN_FILE`. Trin 5 kan give `MinubaLogin` et lager i databasen. Hent tokenet fra Supabase én gang, og brug det derefter kun ét sted, for en fornyelse kan gøre det gamle ugyldigt.
+
+- **Link til en sag:** `ordreLink(ordreId)` giver `https://app.minuba.dk/?op=orderdetails&glist=<ordrens id>`.
+
+Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.
 
 ### Trin 3: Microsoft Graph-adapter (`src/graph/`)
 - App-registrering "HDJ Spuling Agent (pilot)" i HDJ's Entra: client id `ac114eb0-691d-4ed4-ad5f-5e97c8563683`, tenant `6cb996ab-5248-411d-b5b7-3c71005fc448`. Delegerede rettigheder User.Read, offline_access, Mail.ReadWrite.Shared, Mail.Send. Administratorgodkendt af Techno-Design 17. december.
@@ -152,7 +166,6 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 ## Åbne punkter
 
-- Link-formatet til en sag i Minuba (til beskeden).
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
 - Formater, der ikke er set endnu: Barfoed (skærmbilleder, OCR ikke testet), BOSERA og Odense Boligselskab. Jesper sender flere eksempler.

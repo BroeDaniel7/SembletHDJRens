@@ -4,19 +4,23 @@
   "private": true,
   "type": "module",
   "description": "Semblet: platform til håndværkere. Modul 1: rekvisitioner på mail bliver til sager i Minuba.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:minuba": "vitest run --config vitest.minuba.config.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^22.20.8",
     "typescript": "^5.7.0",
-    "vitest": "^2.1.8"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }
