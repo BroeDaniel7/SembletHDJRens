@@ -41,7 +41,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | --- | --- | --- |
 | 1 | Skelet, udtræksskema, læseregler for AB, FAB og SAB, kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
 | 2 | Minuba-adapter | **Færdig.** 51 tests uden netværk og en integrationstest mod testkunden, bestået 22. december |
-| 3 | Microsoft Graph-adapter | Mangler (adgangen er testet og virker) |
+| 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning af spuling@ er bestået 23. december. Flyt og send er ikke kørt med den nye kode endnu |
 | 4 | Claude-reserve og mail om manuel behandling | Mangler |
 | 5 | Worker, database, log og skyggetilstand | Mangler |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
@@ -63,7 +63,13 @@ src/mail/kontrol.ts       lag 2: kontrollerne, årsager i klart sprog, noter, or
 src/mail/kunde.ts         oprindelig afsender i videresendte mails, kunde ud fra afsender og fakturamodtager
 src/mail/vurder.ts        rensesag eller ej, ordretype (agent-viden afsnit 8)
 src/mail/pdf.ts           pdftotext -layout og Tesseract (dansk)
-src/minuba/token.ts       login med refresh-token, og hvor det nyeste token gemmes
+src/oauth.ts              login med refresh-token (fælles), og hvor det nyeste token gemmes
+src/fil.ts, src/miljoe.ts fælles filtype og læsning af .env
+src/graph/klient.ts       kald til Microsoft Graph: nye forsøg, sider, fejl, tilstande (laes, skriv), log
+src/graph/postkasse.ts    hent mails og vedhæftninger, markér læst og flyt til Behandlet
+src/graph/send.ts         send mail, kun til egne domæner
+src/graph/besked.ts       beskeden om en ny sag
+src/minuba/token.ts       Minuba-login
 src/minuba/klient.ts      læse- og skrivekald, tilstande (toer, testkunde, kladde), log
 src/minuba/dublet.ts      dubletkontrol
 src/minuba/adresse.ts     find eller opret arbejdsadressen
@@ -71,11 +77,13 @@ src/minuba/sag.ts         opret kladden, kontrollér felterne, vedhæft rekvisit
 src/minuba/brugere.ts     brugernes mailadresser
 test/minuba.test.ts       adapteren mod et efterlignet Minuba og optagede svar (fixtures/minuba)
 test/minuba.integration.test.ts  mod testkunde 487, kun med npm run test:minuba
+test/graph.test.ts        adapteren mod et efterlignet Microsoft Graph
+test/graph.integration.test.ts   mod spuling@, kun med npm run test:graph
 test/regler.test.ts       anonymiserede rigtige rekvisitioner + fejltilfælde
 test/private.test.ts      rigtige PDF'er i fixtures/private (springes over, hvis mappen mangler)
 ```
 
-Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden, kræver nøgler i `.env`). Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
+Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden) og `npm run test:graph` (læser spuling@). De to sidste kræver nøgler i `.env`. Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
 
 Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
 
@@ -98,7 +106,24 @@ Sådan virker den, og det skal trin 5 vide:
 
 Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.
 
-### Trin 3: Microsoft Graph-adapter (`src/graph/`)
+### Trin 3: Microsoft Graph-adapter (`src/graph/`): færdig
+Sådan virker den, og det skal trin 4 og 5 vide:
+- **Start:** `graphFraMiljoe(process.env, tenant, tilstand)`. Tilstande: `laes` (standard: henter mails, men markerer, flytter og sender intet) og `skriv`. Skyggetilstand i workeren = `laes`.
+- **Hent:** `hentMails(g, { siden, springOver })` giver mails fra indbakken én ad gangen, ældste først, med `input` til læsereglerne, `filer` til sagen og `udeladt` (vedhæftninger, der ikke kunne bruges, fx en mail i mailen). Læste mails er med, for et menneske kan have åbnet dem først. `springOver` får `internetMessageId` og skal slå op i databasen.
+- **Billeder i mailteksten** under 20 KB regnes for logoer og springes over. Billeder får ingen tekst endnu, for ingen regel bruger OCR.
+- **Færdig med en mail:** `markerBehandlet(g, internetMessageId)` kan kaldes igen efter en fejl. Den slår mailen op på `internetMessageId`, fordi Graph-id'et skifter.
+- **Besked:** `sendMail(g, nySagMail({...}))`. Adresserne findes med `brugerMail()` fra Minuba-adapteren. Der kan kun sendes til kundens egne domæner (`egneDomaener`), så en mail aldrig kan ende hos et boligselskab.
+- **Send aldrig igen automatisk** efter `GraphFejl` med `uvist = true`: mailen kan være sendt. Gem tidspunktet pr. ordre.
+- **Filer over ca. 2,9 MB i alt** kan ikke vedhæftes beskeden. De nævnes i mailen og ligger på sagen i Minuba.
+- **`LoginFejl` med `kraeverLogin = true`:** et nyt forsøg hjælper ikke. Send Daniel en fejlmail ad en anden vej end Graph, for den virker ikke uden login.
+- **Token:** gælder 90 dage og fornys ved brug. Det gamle bliver ikke ugyldigt, så Supabase kan bruge sit eget imens.
+- **Log:** handling, modtagere, `internetMessageId` og ordrenr. Aldrig emne eller indhold.
+
+Test: `npm run test:graph` læser kun. `npm run test:graph:send` sender desuden én testmail til daniel@hdjke.dk.
+
+Læsetesten bestod på Daniels pc 23. december: AB 140095 i Behandlet blev læst og godkendt af kontrollerne, når den blev behandlet som videresendt fra HDJ. En mail videresendt fra en privat konto afvises i drift, for afsenderen er ikke på kundelisten. FAB og SAB er ikke prøvet gennem den rigtige postkasse.
+
+Baggrund:
 - App-registrering "HDJ Spuling Agent (pilot)" i HDJ's Entra: client id `ac114eb0-691d-4ed4-ad5f-5e97c8563683`, tenant `6cb996ab-5248-411d-b5b7-3c71005fc448`. Delegerede rettigheder User.Read, offline_access, Mail.ReadWrite.Shared, Mail.Send. Administratorgodkendt af Techno-Design 17. december.
 - Logger ind som daniel@hdjke.dk, som har fuld adgang til den fælles postkasse spuling@hdjke.dk. Daniel har ikke administratorrettigheder i HDJ's M365.
 - Token: `POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token` med `grant_type=refresh_token`, `client_id`, `client_secret` og scope `offline_access User.Read Mail.ReadWrite.Shared Mail.Send`. Gem det nye refresh-token. Fejler fornyelsen, skal Daniel have en fejlmail; han logger så ind igen via login-flowet.

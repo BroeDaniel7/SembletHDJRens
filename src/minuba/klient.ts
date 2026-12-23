@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Fil } from "../fil.js";
 import type { MinubaLogin } from "./token.js";
 
 export const MINUBA_API = "https://app.minuba.dk/api/1";
@@ -17,11 +18,6 @@ export type SkriveSti = "Address" | "Order" | "File";
 const SKRIVESTIER: readonly string[] = ["Address", "Order", "File"] satisfies SkriveSti[];
 
 export type Parametre = Record<string, string | number | boolean | readonly string[] | null | undefined>;
-export interface Fil {
-  navn: string;
-  contentType: string;
-  indhold: Uint8Array;
-}
 
 /** Én linje i loggen pr. skrivekald. Værdier med lejerdata er ikke med, kun feltets navn. */
 export interface SkriveLog {
