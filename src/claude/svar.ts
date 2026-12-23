@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { kundeFraFakturaTil, kundeFraIndhold, navnPasser } from "../mail/kunde.js";
 import { digits } from "../mail/text.js";
-import { Udtraek, type MailInput } from "../mail/types.js";
+import { kanSoeges, Udtraek, type MailInput } from "../mail/types.js";
 import type { TenantConfig } from "../tenant.js";
 
 /** Udtræksskemaet uden det, koden selv afgør (format, kunde og noter), og med plads til at sige fra. */
@@ -46,7 +46,7 @@ function telefon(s: string): string | null {
 
 /** Står vej, husnummer, postnummer og telefon i mailen? Kan kun afgøres, når alle filer har tekst. */
 function ikkeIMailen(u: Udtraek, mail: MailInput): string[] {
-  if (mail.attachments.some((a) => !a.text)) return [];
+  if (!kanSoeges(mail)) return [];
   const samlet = (s: string) => s.toLowerCase().replace(/[^a-zæøåéü0-9]/g, "");
   const kilde = samlet([mail.subject, mail.body, ...mail.attachments.map((a) => a.text)].join("\n"));
   const fejl: string[] = [];

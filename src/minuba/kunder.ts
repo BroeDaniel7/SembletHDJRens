@@ -19,6 +19,8 @@ const PRIVATE_DOMAENER = new Set([
   "gmail.com", "googlemail.com", "hotmail.com", "hotmail.dk", "outlook.com", "outlook.dk", "live.dk", "live.com", "msn.com", "yahoo.com", "yahoo.dk",
   "icloud.com", "me.com", "mail.dk", "mail.tele.dk", "tdcadsl.dk", "stofanet.dk", "jubii.dk", "ofir.dk", "youmail.dk", "webspeed.dk", "privat.dk", "proton.me",
 ]);
+/** Ord, der ikke alene siger, hvilken kunde det er. */
+const ALMENE = /^(?:(?:ejer|andelsbolig|andels|bolig|grund|grundejer|haveforening|hus|ejendoms|vand|vej)?(?:forening|foreningen|selskab|selskabet)|ejendommen|ejendomme|administration|administrationen|kommune|kollegiet|kollegium|institution|skole|skolen|kirke|kirken|afdeling|afd|group|gruppen|odense|fyn|danmark|v|og|af|i|på|the)$/;
 const MAKS_KANDIDATER = 5;
 
 const ord = (navn: string) => navn.toLowerCase().replace(/\./g, "").split(/[\s,]+/).filter(Boolean);
@@ -31,6 +33,30 @@ const erOrganisation = (navn: string) => ORGANISATION.test(navn) || ord(navn).so
 
 /** Alle kunder. GET Client ignorerer filtre på navn og mail (testet 23. december 2026), så listen hentes og gennemsøges her. */
 export const hentKunder = (klient: MinubaKlient): Promise<MinubaKunde[]> => klient.hentAlle("Client", "clients", MinubaKunde);
+
+/** Ordene i en tekst uden tegnsætning og selskabsformer, så et navn kan findes som hele ord i træk. */
+const ordraekke = (s: string) => {
+  const o = s.toLowerCase().replace(/(?<![a-zæøå])(?:a\/s|i\/s|p\/s|k\/s)(?![a-zæøå])/g, " ").replace(/\./g, "").split(/[^a-zæøåéüö0-9]+/);
+  return o.filter((x) => x && !SELSKABSFORM.has(x));
+};
+
+/**
+ * Kunder i Minuba, som er nævnt i mailen. Afgør kun, om Claude skal spørges: findes ingen, er kunden ny (Daniel, 23. december 2026).
+ * Foreninger, firmaer og lignende tæller overalt i teksten. Andre navne kan være lejere og tæller kun som afsender eller alene på en linje.
+ */
+export function kunderITekst(alle: MinubaKunde[], tekst: string, afsenderNavn: string | null, tenant: TenantConfig): MinubaKunde[] {
+  const hel = ` ${ordraekke(tekst).join(" ")} `;
+  const alene = new Set([...tekst.split("\n"), afsenderNavn ?? ""].map((l) => ordraekke(l).join(" ")));
+  const egne = [tenant.navn, tenant.testkunde.navn].map(normNavn);
+  return alle.filter((k) => {
+    const navn = k.name ?? "";
+    const o = ordraekke(navn);
+    const n = o.join(" ");
+    // HDJ står selv på alle rekvisitioner.
+    if (k.deleted || n.length < 3 || o.every((x) => ALMENE.test(x) || /^\d+$/.test(x)) || egne.includes(normNavn(navn)) || o[0] === "hdj") return false;
+    return alene.has(n) || (o.length > 1 && erOrganisation(navn) && hel.includes(` ${n} `));
+  });
+}
 
 /** Navnet at søge på. Skal fakturaen stiles til en anden end den, der har bestilt, er det fakturamodtageren. */
 export function soegenavn({ fakturaTil, kundeNavn }: Pick<ClaudeSvar, "fakturaTil" | "kundeNavn">): string | null {

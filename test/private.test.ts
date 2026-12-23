@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadTenant } from "../src/tenant.js";
 import { laesMedRegler } from "../src/mail/laes.js";
 import { kontroller } from "../src/mail/kontrol.js";
-import { pdfTekst } from "../src/mail/pdf.js";
+import { billedMaal, ocrTekst, pdfTekst } from "../src/mail/pdf.js";
 
 // Kører kun, hvor de rigtige rekvisitioner ligger (fixtures/private, aldrig i git). Springes over i GitHub Actions.
 const dir = "fixtures/private";
@@ -26,4 +26,24 @@ describe.skipIf(!existsSync(dir))("rigtige PDF'er (lokalt)", () => {
       expect(kontroller(r.udtraek, mail, tenant).sikker).toBe(true);
     });
   }
+});
+
+// Billederne fra mailen med rekvisition 51839. Kræver Tesseract med dan fra tessdata_best. Facit: ordre 25106.
+const billeder = `${dir}/barfoed-billeder`;
+if (existsSync(".env")) process.loadEnvFile(".env");
+it.skipIf(!existsSync(billeder))("Barfoeds skærmbilleder (lokalt)", { timeout: 60_000 }, async () => {
+  const attachments = [];
+  for (const filename of readdirSync(billeder)) {
+    const bytes = readFileSync(`${billeder}/${filename}`);
+    const maal = billedMaal(bytes);
+    if (!maal || Math.min(maal.bredde, maal.hoejde) < 250) continue;
+    const { tekst, kontrol } = await ocrTekst(bytes);
+    attachments.push({ filename, contentType: "image/jpeg", text: tekst, kontrolTekst: kontrol });
+  }
+  const mail = { from: "x@barfoedgroup.dk", subject: "Delvis stoppet faldstamme.", body: "Rekvisition nr. 51839", attachments };
+  const r = laesMedRegler(mail, tenant);
+  if (r.status !== "laest") throw new Error(r.aarsag);
+  expect(r.udtraek.adresse).toMatchObject({ nr: "51", postnr: "5000" });
+  expect(r.udtraek.lejerTelefoner).toHaveLength(1);
+  expect(kontroller(r.udtraek, mail, tenant).sikker).toBe(true);
 });

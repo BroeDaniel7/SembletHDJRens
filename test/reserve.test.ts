@@ -152,7 +152,7 @@ describe("Claude-reserven", () => {
   ])("går til manuel behandling, når Claude er %s", async (_navn, svar, valg, aarsag) => {
     const { reserve, log } = opsaet(svar, valg);
     const a = await afgoer(barfoed(), reserve);
-    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: [expect.stringContaining("ingen faste regler"), expect.stringContaining(aarsag)] });
+    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: [expect.stringContaining("ligner ikke de rekvisitioner"), expect.stringContaining(aarsag)] });
     expect(log[0]!.fejl).toBeTruthy();
     expect(JSON.stringify([a, log])).not.toContain("hemmeligt");
   });

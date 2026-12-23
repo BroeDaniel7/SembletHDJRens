@@ -54,7 +54,7 @@
       "kontaktAdresseId": "9F01C9BE-D1FB-4DD3-87DB-DF8955979B88",
       "afsendere": ["@barfoedgroup.dk"],
       "kendetegn": ["Barfoed Group", "barfoedgroup.dk"],
-      "format": null,
+      "format": "BARFOED",
       "rekvMoenster": "^[15]\\d{4}$"
     },
     {

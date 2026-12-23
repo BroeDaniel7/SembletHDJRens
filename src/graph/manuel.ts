@@ -45,8 +45,8 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
   const forslag = a.kundeNavn ? ligner(a.kundeNavn, tenant) : null;
   const nyKunde = [
     "",
-    `Kunde ifølge rekvisitionen: ${a.kundeNavn ?? "står der ikke"}`,
-    ...(a.kandidater
+    ...(a.kundeNavn || !a.kandidater ? [`Kunde ifølge rekvisitionen: ${a.kundeNavn ?? "står der ikke"}`] : ["Appen har ikke læst kundens navn. Se mailen nedenfor."]),
+    ...(a.kundeNavn && a.kandidater
       ? a.kandidater.length
         ? ["Kunder i Minuba, det kan være:", ...a.kandidater.map((k) => `- ${k}`)]
         : ["Der er ingen kunde med det navn i Minuba."]
@@ -80,7 +80,7 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
     `Modtaget: ${dato.format(new Date(mail.modtaget))}`,
     ...(laest.length ? ["", "Det kunne læses (tjek det mod rekvisitionen):", ...laest] : []),
     ...(mail.udeladt.length ? ["", `Vedhæftninger, der ikke er med her: ${mail.udeladt.join(", ")}`] : []),
-    ...(mail.filer.length ? [] : ["", "Mailens tekst:", uddrag(mail.input.body)]),
+    ...(mail.filer.length && (a.kundeNavn || a.vej !== "ny_kunde") ? [] : ["", "Mailens tekst:", uddrag(mail.input.body)]),
   ];
   return { til, emne: `${emne}: ${mail.input.subject || "(uden emne)"}`, tekst: linjer.join("\n"), filer: mail.filer };
 }

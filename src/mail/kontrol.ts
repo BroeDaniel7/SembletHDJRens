@@ -1,5 +1,5 @@
 import type { Kunde, TenantConfig } from "../tenant.js";
-import type { MailInput, Udtraek } from "./types.js";
+import { kanSoeges, type MailInput, type Udtraek } from "./types.js";
 import { erAkut, erOpfoelgning, erRens, foreslaaOrdretype } from "./vurder.js";
 import { kundeFraAfsender, oprindeligAfsender } from "./kunde.js";
 
@@ -57,8 +57,8 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, cl
     else noter.push("Rekvisitionsnummeret mangler på rekvisitionen");
   } else if (paaListen && !new RegExp(kunde!.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${kunde!.navn}s numre`);
   else if (!staarI(tekst, rekv)) {
-    // Et billede har ingen tekst at søge i. Så er nummeret kun set af Claude.
-    if (mail.attachments.every((a) => a.text) || paaListen) fejl.push(`Rekvisitionsnummeret ${rekv} kan ikke genfindes i mailen`);
+    // Et billede har ingen sikker tekst at søge i. Så er nummeret kun set af Claude.
+    if (kanSoeges(mail) || paaListen) fejl.push(`Rekvisitionsnummeret ${rekv} kan ikke genfindes i mailen`);
     else noter.push(`Rekvisitionsnummeret ${rekv} er læst på et billede. Kontrollér det`);
   } else if (paaListen && !staarI(mail.subject, rekv)) {
     // Emnet må gerne mangle nummeret, men ikke have et andet.

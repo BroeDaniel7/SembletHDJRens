@@ -17,7 +17,7 @@ export interface TilMenneske {
   vej: "manuel" | "ikke_rens" | "ny_kunde" | "fejl";
   aarsager: string[];
   udtraek: Udtraek | null;
-  /** Kundens navn ifølge Claude. */
+  /** Kundens navn på rekvisitionen. */
   kundeNavn?: string | null;
   /** Kunder i Minuba, det kan være. Tom, når der ingen er. */
   kandidater?: string[];
@@ -26,10 +26,15 @@ export interface TilMenneske {
 /** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et, og `fundet` kunden fra Minuba, når rekvisitionen ikke er fra en på listen. */
 export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar | null, fundet: Kunde | null = null): Afgoerelse {
   const r = laesMedRegler(mail, tenant);
-  const udtraek = r.status === "laest" ? r.udtraek : null;
-  const kontrol = udtraek && kontroller(udtraek, mail, tenant);
-  if (udtraek && kontrol?.sikker) return { vej: "regel", udtraek, kontrol };
+  const laest = r.status === "laest" ? r.udtraek : null;
+  // Kunden fra Minuba bruges kun her, når reglerne har læst alt andet.
+  const regelKunde = laest?.kundeNoegle === null && !svar ? fundet : null;
+  const udtraek = laest && regelKunde ? { ...laest, kundeNoegle: regelKunde.noegle } : laest;
+  const kontrol = udtraek && kontroller(udtraek, mail, tenant, null, regelKunde);
+  if (udtraek && kontrol?.sikker) return { vej: "regel", udtraek, kontrol, ...(regelKunde && { fundetKunde: regelKunde }) };
   if (kontrol?.ikkeRens) return { vej: "ikke_rens", aarsager: kontrol.fejl, udtraek };
+  // Kun kunden mangler, og navnet er læst. Så er der intet at spørge Claude om.
+  if (!svar && kontrol?.nyKunde && udtraek?.fakturaTil) return { vej: "ny_kunde", aarsager: kontrol.fejl, udtraek, kundeNavn: udtraek.fakturaTil };
   if (!svar) return { vej: "spoerg_claude", aarsager: r.status === "ingen_regel" ? [r.aarsag] : kontrol!.fejl, udtraek };
 
   if (svar.antalSager < 1) return { vej: "ikke_rens", aarsager: ["Der er ikke bestilt noget i mailen"], udtraek: null };

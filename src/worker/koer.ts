@@ -6,10 +6,11 @@ import { GraphFejl, hentMails, manuelMail, markerBehandlet, nySagMail, sendMail,
 import type { HentValg } from "../graph/postkasse.js";
 import { afgoer, type Afgoerelse, type TilMenneske } from "../mail/afgoer.js";
 import { gemEksempel } from "../mail/eksempel.js";
-import { oprindeligAfsender } from "../mail/kunde.js";
+import { afsenderNavn, alTekst, naevnerKendtKunde, oprindeligAfsender } from "../mail/kunde.js";
 import { mailAdresse, udenKodeord } from "../mail/text.js";
+import { erRens } from "../mail/vurder.js";
 import type { Fil } from "../fil.js";
-import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, MinubaFejl, opretSag, soegenavn, type MinubaKlient, type SagResultat } from "../minuba/index.js";
+import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, kunderITekst, MinubaFejl, opretSag, soegenavn, type MinubaKlient, type SagResultat } from "../minuba/index.js";
 import { LoginFejl } from "../oauth.js";
 import type { TenantConfig } from "../tenant.js";
 import type { Aendring, Lager, MailRaekke } from "./lager.js";
@@ -41,6 +42,7 @@ export interface Koersel {
   siden?: Date;
   log: (linje: KoerselLog) => void;
   pdfTekst?: HentValg["pdfTekst"];
+  ocrTekst?: HentValg["ocrTekst"];
 }
 
 const besked = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -73,7 +75,7 @@ class Dispatcher {
     const mails: HentetMail[] = [];
     try {
       const springOver = async (id: string) => (await lager.status(id)) === "faerdig";
-      for await (const m of hentMails(this.k.graph, { siden: this.k.siden, springOver, pdfTekst: this.k.pdfTekst })) mails.push(m);
+      for await (const m of hentMails(this.k.graph, { siden: this.k.siden, springOver, pdfTekst: this.k.pdfTekst, ocrTekst: this.k.ocrTekst })) mails.push(m);
     } catch (e) {
       if (e instanceof LoginFejl) throw e;
       await this.meldFejl(this.noegle(e), `Mails kunne ikke hentes: ${besked(e)}`);
@@ -155,10 +157,10 @@ class Dispatcher {
     const { tenant, lager, reserve, eksempelMappe, log } = this.k;
     const id = m.internetMessageId;
     const r = await lager.hent(id, m.modtaget);
-    if (r.status === "venter_claude") return;
 
     let svar = r.claude_svar;
     let a = afgoer(m.input, tenant, svar);
+    if (a.vej === "spoerg_claude") a = (await this.ukendtIMinuba(m)) ?? a;
     if (a.vej === "spoerg_claude") {
       const uafklaret = a;
       const manuel = (aarsag: string): Afgoerelse => ({ ...uafklaret, vej: "manuel", aarsager: [...uafklaret.aarsager, aarsag] });
@@ -171,6 +173,7 @@ class Dispatcher {
           a = afgoer(m.input, tenant, svar);
         } else a = manuel(s.aarsag);
       } else if (mellemled) {
+        if (r.status === "venter_claude") return;
         const ref = r.claude_ref ?? randomBytes(4).toString("hex");
         await lager.ret(id, { claude_ref: ref, ...this.felter(a) });
         await this.send(id, "claude", async () => indsaetMail(m, ref, mellemled, this.k.graph.o.postkasse));
@@ -181,32 +184,54 @@ class Dispatcher {
     }
     // Kan ikke ske: med et svar fra Claude er der altid en afgørelse.
     if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
-    const navn = a.vej === "ny_kunde" && svar ? soegenavn(svar) : null;
+    const navn = a.vej !== "ny_kunde" ? null : svar ? soegenavn(svar) : a.kundeNavn;
     if (a.vej === "ny_kunde" && navn) {
-      this.kunder ??= hentKunder(this.k.minuba);
-      const o = await findKunde(this.k.minuba, tenant, await this.kunder, navn, oprindeligAfsender(m.input, tenant), a.udtraek?.adresse ?? null);
+      const o = await findKunde(this.k.minuba, tenant, await this.minubasKunder(), navn, oprindeligAfsender(m.input, tenant), a.udtraek?.adresse ?? null);
       if (o.status === "fundet") a = afgoer(m.input, tenant, svar, o.kunde);
       else a = { ...a, kundeNavn: navn, kandidater: o.kandidater };
       if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
     }
     // Kundelisten i Minuba kan være ændret, efter at kladden blev oprettet. Så må sagen ikke meldes som ny.
     if (!("kontrol" in a) && (r.ordre_id || r.opretter_siden)) throw new Error("Sagen er måske oprettet, men kunden kan ikke længere findes entydigt i Minuba");
-    if (r.status === "venter_kunde" && a.vej === "ny_kunde") return;
+    if (r.status === "venter_kunde" && a.vej === "ny_kunde" && svar === r.claude_svar) return;
 
     if (a.vej !== "regel" && eksempelMappe) await gemEksempel(eksempelMappe, m, a);
     await lager.ret(id, this.felter(a));
     if ("kontrol" in a) await this.opret(m, r, a);
-    else await this.tilMenneske(m, a);
+    // Er kunden først ukendt i Minuba og senere ukendt efter Claudes svar, er det to forskellige beskeder.
+    else await this.tilMenneske(m, a, a.vej === "ny_kunde" && !svar ? "ny_kunde_minuba" : a.vej);
+  }
+
+  private minubasKunder(): ReturnType<typeof hentKunder> {
+    return (this.kunder ??= hentKunder(this.k.minuba));
+  }
+
+  /**
+   * Før Claude spørges: er kunden ukendt for appen, og er ingen af Minubas kunder nævnt i mailen, får et menneske besked om en ny kunde i stedet
+   * (Daniel, 23. december 2026). null, når Claude skal spørges.
+   */
+  private async ukendtIMinuba(m: HentetMail): Promise<TilMenneske | null> {
+    const { tenant, minuba } = this.k;
+    // En PDF uden tekst kan kun Claude læse, så her kan intet udelukkes.
+    if (naevnerKendtKunde(m.input, tenant) || m.input.attachments.some((x) => x.contentType === "application/pdf" && !x.text)) return null;
+    const tekst = alTekst(m.input);
+    if (kunderITekst(await this.minubasKunder(), tekst, afsenderNavn(m.input, tenant), tenant).length) return null;
+    const rens = erRens(tekst, tenant);
+    if (rens === false) return { vej: "ikke_rens", aarsager: ["Ikke en rensesag"], udtraek: null };
+    const aarsag = "Kunden er ikke på appens kundeliste, og ingen af kunderne i Minuba er nævnt i mailen";
+    return rens
+      ? { vej: "ny_kunde", aarsager: [aarsag], udtraek: null, kandidater: [] }
+      : { vej: "manuel", aarsager: [aarsag, "Kan ikke afgøre, om det er en rense- eller spulesag"], udtraek: null };
   }
 
   private felter(a: Afgoerelse): Aendring {
     return { vej: a.vej, kunde: a.udtraek?.kundeNoegle ?? null, rekv_nr: a.udtraek?.rekvNr ?? null, aarsag: "aarsager" in a ? tilLog(a.aarsager) : null };
   }
 
-  private async tilMenneske(m: HentetMail, a: TilMenneske): Promise<void> {
+  private async tilMenneske(m: HentetMail, a: TilMenneske, slags: string = a.vej): Promise<void> {
     const { tenant, lager, minuba, log } = this.k;
     const id = m.internetMessageId;
-    await this.send(id, a.vej, async () => {
+    await this.send(id, slags, async () => {
       const navne = a.vej === "ny_kunde" ? tenant.nyKundeTil : [tenant.manuelBehandlingTil];
       return manuelMail({ mail: m, afgoerelse: a, til: await Promise.all(navne.map((n) => brugerMail(minuba, tenant, n))) }, tenant);
     });

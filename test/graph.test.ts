@@ -31,7 +31,7 @@ function opsaet(tilstand: GraphTilstand = "skriv") {
 }
 async function hent(g: GraphKlient, valg: HentValg = {}): Promise<HentetMail[]> {
   const ud = [];
-  for await (const x of hentMails(g, { pdfTekst: async () => "tekst", ...valg })) ud.push(x);
+  for await (const x of hentMails(g, { pdfTekst: async () => "tekst", ocrTekst: async () => ({ tekst: "Læst", kontrol: "Laest" }), ...valg })) ud.push(x);
   return ud;
 }
 const fixture = (navn: string): MailInput => JSON.parse(readFileSync(`fixtures/mail/${navn}.json`, "utf8"));
@@ -120,6 +120,41 @@ describe("hent mails", () => {
       ["skaerm.png", "image/png"],
     ]);
     expect(x!.udeladt).toEqual(["ark.xlsx", "videresendt mail"]);
+    expect(x!.input.attachments[1]).toMatchObject({ text: "Læst", kontrolTekst: "Laest" });
+  });
+
+  it("springer store logoer i signaturen over, men ikke skærmbilleder", async () => {
+    const { m, g } = opsaet();
+    const png = (bredde: number, hoejde: number) => {
+      const b = Buffer.alloc(24);
+      b.writeUInt32BE(0x89504e47, 0);
+      b.writeUInt32BE(bredde, 16);
+      b.writeUInt32BE(hoejde, 20);
+      return new Uint8Array(b);
+    };
+    const jpeg = (bredde: number, hoejde: number) =>
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, hoejde >> 8, hoejde & 255, bredde >> 8, bredde & 255, 1, 1, 0x11, 0]);
+    const billede = (name: string, contentType: string, indhold: Uint8Array, isInline = true) => bilag({ name, contentType, isInline, size: 90_000, indhold });
+    m.mails = [
+      mail({
+        bilag: [
+          billede("logo.png", "image/png", png(614, 136)),
+          billede("logo.jpg", "image/jpeg", jpeg(400, 200)),
+          billede("skaerm.jpg", "image/jpeg", jpeg(750, 1334)),
+          billede("vedhaeftet.png", "image/png", png(614, 136), false),
+        ],
+      }),
+    ];
+    expect((await hent(g))[0]!.filer.map((f) => f.navn)).toEqual(["skaerm.jpg", "vedhaeftet.png"]);
+  });
+
+  it("et ulæseligt billede stopper ikke mailen, men et manglende program eller sprog gør", async () => {
+    const { m, g } = opsaet();
+    m.mails = [mail({ bilag: [bilag({ name: "a.png", contentType: "image/png", indhold: new Uint8Array([1]) })] })];
+    const fejl = (e: object) => ({ ocrTekst: async () => Promise.reject(Object.assign(new Error(), e)) });
+    expect((await hent(g, fejl({ code: 1, stderr: "Error during processing" })))[0]!.input.attachments[0]!.text).toBeUndefined();
+    await expect(hent(g, fejl({ code: "ENOENT" }))).rejects.toThrow(/tesseract er ikke installeret/);
+    await expect(hent(g, fejl({ code: 1, stderr: "Error opening data file ./dan.traineddata" }))).rejects.toThrow(/mangler sproget/);
   });
 
   it("en ødelagt PDF stopper ikke de andre mails, men et manglende program gør", async () => {

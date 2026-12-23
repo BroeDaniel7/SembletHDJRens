@@ -11,7 +11,7 @@ const Kunde = z.object({
   /** Navne og domæner, som viser i rekvisitionen, at den er fra kunden. */
   kendetegn: z.array(z.string()),
   fakturaTilIndeholder: z.string().optional(),
-  format: z.enum(["AB", "FAB", "SAB"]).nullable(),
+  format: z.enum(["AB", "FAB", "SAB", "BARFOED"]).nullable(),
   rekvMoenster: z.string(),
 });
 

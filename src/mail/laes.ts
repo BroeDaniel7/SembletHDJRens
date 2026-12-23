@@ -1,7 +1,8 @@
 import type { TenantConfig } from "../tenant.js";
-import type { MailInput, Udtraek } from "./types.js";
+import { erBillede, type MailInput, type Udtraek } from "./types.js";
 import { kundeFraFakturaTil, kundeFraIndhold } from "./kunde.js";
 import { laesAB } from "./rules/ab.js";
+import { erBarfoed, laesBarfoed } from "./rules/barfoed.js";
 import { laesFAB } from "./rules/fab.js";
 import { laesSAB } from "./rules/sab.js";
 
@@ -19,17 +20,20 @@ export function laesMedRegler(mail: MailInput, tenant: TenantConfig): LaesResult
   const pdfer = mail.attachments.filter((a) => a.contentType === "application/pdf");
   const kendte = pdfer.filter((a) => a.text && (erAB(a.text) || erFAB(a.text)));
   const sab = erSAB(mail.body);
-  if (!kendte.length && !sab) {
+  const barfoed = mail.attachments.some((a) => erBillede(a) && a.text && erBarfoed(a.text));
+  if (!kendte.length && !sab && !barfoed) {
     if (!fund) return ingen("Kan ikke se, hvem kunden er, ud fra rekvisitionen eller afsenderen");
     if (!fund.kunde.format) return ingen(`Der er endnu ingen faste regler for ${fund.kunde.navn}`);
     return ingen(`Mailen ligner ikke de rekvisitioner, appen kender fra ${fund.kunde.navn}`);
   }
   // Flere PDF'er kan være flere sager. Reglerne læser kun én, så den anden ville blive glemt.
   if (kendte.length && pdfer.length > 1) return ingen(`Mailen har ${pdfer.length} PDF'er`);
-  if (kendte.length && sab) return ingen("Mailen har to forskellige rekvisitioner");
+  if ((kendte.length && sab) || (barfoed && (pdfer.length || sab))) return ingen("Mailen har to forskellige rekvisitioner");
 
   const tekst = kendte[0]?.text;
-  const u = !tekst ? laesSAB(mail.body) : erAB(tekst) ? laesAB(tekst) : laesFAB(tekst);
+  const b = barfoed ? laesBarfoed(mail, tenant) : null;
+  if (typeof b === "string") return ingen(b);
+  const u = b ?? (!tekst ? laesSAB(mail.body) : erAB(tekst) ? laesAB(tekst) : laesFAB(tekst));
   const kunde = u.format === "AB" ? kundeFraFakturaTil(u.fakturaTil, tenant) : (fund?.kunde ?? null);
   if (kunde && kunde.format !== u.format) return ingen(`Der er endnu ingen faste regler for ${kunde.navn}`);
   u.kundeNoegle = kunde?.noegle ?? null;

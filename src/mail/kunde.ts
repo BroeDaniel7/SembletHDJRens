@@ -1,5 +1,5 @@
 import type { Kunde, TenantConfig } from "../tenant.js";
-import type { MailInput } from "./types.js";
+import { erBillede, type MailInput } from "./types.js";
 import { mailAdresse } from "./text.js";
 
 /**
@@ -30,6 +30,21 @@ const harKendetegn = (tekst: string, k: Kunde): boolean => {
   return k.kendetegn.some((x) => new RegExp(`(?<![a-zæøå0-9])${x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-zæøå0-9])`).test(t));
 };
 
+/** Emne, mailtekst og teksten i alle filer. */
+export const alTekst = (mail: MailInput): string => [mail.subject, mail.body, ...mail.attachments.map((a) => a.text ?? "")].join("\n");
+
+/** Er der spor af en kunde på listen, også når det ikke kan afgøres hvilken? */
+export const naevnerKendtKunde = (mail: MailInput, tenant: TenantConfig): boolean =>
+  tenant.kunder.some((k) => harKendetegn(alTekst(mail), k)) || kundeFraAfsender(oprindeligAfsender(mail, tenant), tenant) !== null;
+
+/** Navnet på den rigtige afsender, som det står i mailen eller i den citerede header. */
+export function afsenderNavn(mail: MailInput, tenant: TenantConfig): string | null {
+  const adresse = oprindeligAfsender(mail, tenant);
+  const linje = [mail.from, ...(mail.body.match(/^\s*(?:Fra|From):.+$/gim) ?? [])].find((l) => l.toLowerCase().includes(adresse));
+  const navn = /^(?:\s*(?:Fra|From):)?\s*"?([^"<[]*[^"<[\s])"?\s*[<[]/i.exec(linje ?? "")?.[1];
+  return navn && !navn.includes("@") ? navn : null;
+}
+
 export interface KundeFund {
   kunde: Kunde;
   kilde: "fil" | "tekst" | "afsender";
@@ -41,8 +56,8 @@ export interface KundeFund {
  */
 export function kundeFraIndhold(mail: MailInput, tenant: TenantConfig): KundeFund | null {
   const kilder = [
-    ["fil", mail.attachments.map((a) => a.text ?? "").join("\n")],
-    ["tekst", `${mail.subject}\n${mail.body}`],
+    ["fil", mail.attachments.filter((a) => !erBillede(a)).map((a) => a.text ?? "").join("\n")],
+    ["tekst", alTekst({ ...mail, attachments: mail.attachments.filter(erBillede) })],
   ] as const;
   for (const [kilde, tekst] of kilder) {
     const fundet = tenant.kunder.filter((k) => harKendetegn(tekst, k));

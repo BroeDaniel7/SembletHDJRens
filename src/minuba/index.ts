@@ -4,7 +4,7 @@ import { MinubaLogin } from "./token.js";
 import { MinubaKlient, type SkriveLog, type SkriveTilstand } from "./klient.js";
 
 export { opretSag, faerdiggoerSag, ordreLink, HalvfaerdigSag, type SagInput, type SagResultat } from "./sag.js";
-export { findKunde, hentKunder, soegenavn, type KundeOpslag } from "./kunder.js";
+export { findKunde, hentKunder, kunderITekst, soegenavn, type KundeOpslag } from "./kunder.js";
 export { brugerMail } from "./brugere.js";
 export { MinubaFejl, MinubaKlient, type SkriveLog, type SkriveTilstand } from "./klient.js";
 
