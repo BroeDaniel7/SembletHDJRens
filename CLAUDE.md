@@ -83,6 +83,7 @@ src/minuba/token.ts       Minuba-login
 src/minuba/klient.ts      læse- og skrivekald, tilstande (toer, testkunde, kladde), log
 src/minuba/dublet.ts      dubletkontrol
 src/minuba/adresse.ts     find eller opret arbejdsadressen
+src/minuba/kunder.ts      find en kunde i Minuba, når den ikke er på kundelisten
 src/minuba/sag.ts         opret kladden, kontrollér felterne, vedhæft rekvisitionen
 src/minuba/brugere.ts     brugernes mailadresser
 test/minuba.test.ts       adapteren mod et efterlignet Minuba og optagede svar (fixtures/minuba)
@@ -152,7 +153,9 @@ Baggrund:
 Sådan virker den, og det skal trin 5 vide:
 - **Afgørelsen:** `afgoer(mail, tenant, svar)` er ren kode uden netværk. Vejene er `regel` og `claude` (opret sagen), `spoerg_claude` (Claude er ikke spurgt endnu) og `manuel`, `ikke_rens` og `ny_kunde` (send `manuelMail()`, opret intet).
 - **Claude spørges også om ukendte afsendere** (Daniel, 23. december). Kun når reglerne kender kunden og ser, at det ikke er en rensesag, spørges Claude ikke.
-- **Ny kunde:** er alt andet i orden, får `nyKundeTil` en mail om at godkende kunden. Ligner navnet en kunde på listen, står det i mailen. Appen opretter aldrig selv en kunde i Minuba. Når kunden står i kundeopsætningen, opretter dispatcheren selv sagen, hvis mailen stadig ligger i indbakken. Efter 30 dage opgives den.
+- **Ukendt kunde slås op i Minuba** (Daniel, 23. december), for HDJ har gamle kunder, som ikke er på appens liste. Claude læser navnet, og `findKunde()` søger efter præcis det navn (uden A/S og lignende). Ét match: kladden oprettes på kunden med en note om at kontrollere den, og `nyKundeTil` får kopi. Hedder flere det samme, afgør kundens mailadresse i Minuba det. Et personnavn fra en privat mailadresse (Gmail) er ikke nok. Står den fundne kunde på listen, skal rekv.nr. passe til dens mønster.
+- **Uden rekv.nr.** (kun kunder uden for listen): har kunden en ordre på samme adresse fra de sidste 14 dage, går mailen til manuel behandling, ellers oprettes sagen.
+- **Ny kunde, som Minuba ikke kender entydigt:** er alt andet i orden, får `nyKundeTil` en mail om at godkende kunden. Ligner navnet en kunde på listen, står det i mailen. Appen opretter aldrig selv en kunde i Minuba. Når kunden er oprettet i Minuba eller står i kundeopsætningen, opretter dispatcheren selv sagen, hvis mailen stadig ligger i indbakken. Efter 30 dage opgives den.
 - **Rensesag eller ej:** søgeordene og Claude skal være enige. Kender søgeordene ikke opgaven, afgør Claude det.
 - **"Indsæt i Claude" (kun til test):** uden API-nøgle sendes spørgsmålet til `claudeViaMail` (Daniel) med emnet "Indsæt i Claude [nummer]". Daniel sætter det ind i Claude og svarer på mailen. Svaret går til spuling@, tages kun imod fra Daniels adresse og går gennem samme skema og kontroller som API'et. Fjern `claudeViaMail` fra kundeopsætningen, før modulet går i drift.
 - **Afbryder:** `claudeReserve` i kundeopsætningen. En tom `ANTHROPIC_API_KEY` slår den også fra. Loftet på 10 dollars sættes i Claude Console; koden har ikke sit eget. Over loftet går mailen til manuel behandling.
@@ -174,7 +177,7 @@ Beslutninger bag:
 
 ### Trin 5: Worker og database: kode færdig
 Sådan virker den:
-- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alt på testkunden, og kun mails sendt eller videresendt af `testAfsendere`, så kundernes egne mails ikke røres) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
+- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alt på testkunden, og kun mails sendt eller videresendt af `testAfsendere` eller adresserne i `TEST_AFSENDERE` i `.env`, så kundernes egne mails ikke røres) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
 - **Rækkefølge:** opret kladden, send besked, flyt til Behandlet. Hvert trin gemmes, så en afbrudt kørsel fortsætter samme sted uden dobbeltsager og dobbeltbeskeder. En dublet flyttes også til Behandlet.
 - **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, kan appen ikke sende mail, og fejlen står kun i loggen. Trin 6 skal have en anden vej til at opdage det. I skygge sendes heller ingen fejlmails.
 - **Lejerdata i databasen:** kun Claudes svar, mens en sag venter. Det slettes, når sagen er færdig, og senest efter 30 dage. Årsagen gemmes uden citater fra mailen.
@@ -239,7 +242,7 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
 - Formater, der ikke er set endnu: Barfoed (skærmbilleder, OCR ikke testet), BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
-- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. Afklar med HDJ, om det kræver en databehandleraftale, før nøglen lægges på serveren.
+- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Åbent: om der skal ligge en skriftlig databehandleraftale før drift.
 - Hvor længe eksempler med persondata må gemmes i `EKSEMPEL_MAPPE`.
 - Hvornår sagerne skal til Henrik, og hvornår mails om manuel behandling skal til Jesper. Daniel beslutter.
 - Skift til egen identitet for appen med afsender spuling@ (programrettigheder begrænset til den ene postkasse), før Henrik bliver standard. Kræver Techno-Design.

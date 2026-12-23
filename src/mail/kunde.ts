@@ -8,16 +8,16 @@ import { mailAdresse } from "./text.js";
  */
 export function oprindeligAfsender(mail: MailInput, tenant: TenantConfig): string {
   const fra = mailAdresse(mail.from);
-  const egen = tenant.egneDomaener.some((d) => fra.endsWith(`@${d}`));
-  if (!egen) return fra;
+  const egen = (a: string) => tenant.egneDomaener.some((d) => a.endsWith(`@${d}`)) || tenant.videresendere.includes(a);
+  if (!egen(fra)) return fra;
   for (const m of mail.body.matchAll(/^\s*(?:Fra|From):\s*(.+)$/gim)) {
     const adr = /([\w.+-]+@[\w.-]+\.\w+)/.exec(m[1]!)?.[1]?.toLowerCase();
-    if (adr && !tenant.egneDomaener.some((d) => adr.endsWith(`@${d}`))) return adr;
+    if (adr && !egen(adr)) return adr;
   }
   return fra;
 }
 
-/** Kunden ud fra afsenderen og den faste kundeliste. Minubas API kan ikke søge kunder på navn. */
+/** Kunden ud fra afsenderen og den faste kundeliste. Kunder uden for listen findes med findKunde i Minuba. */
 export function kundeFraAfsender(afsender: string, tenant: TenantConfig): Kunde | null {
   const a = afsender.toLowerCase();
   return (

@@ -48,11 +48,16 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
   const nyKunde = [
     "",
     `Kunde ifølge rekvisitionen: ${a.kundeNavn ?? "står der ikke"}`,
+    ...(a.kandidater
+      ? a.kandidater.length
+        ? ["Kunder i Minuba, det kan være:", ...a.kandidater.map((k) => `- ${k}`)]
+        : ["Der er ingen kunde med det navn i Minuba."]
+      : []),
     ...(forslag ? [`Det kan være ${forslag}, som er på kundelisten i forvejen, bare med en ny afsender.`] : []),
     "",
     "Det skal du gøre:",
-    "1. Kontrollér, at kunden er rigtig og findes i Minuba.",
-    "2. Få kunden og afsenderen tilføjet på appens kundeliste.",
+    "- Er kunden ny, så opret den i Minuba med samme navn som på rekvisitionen. Appen finder den selv.",
+    "- Er det en af kunderne ovenfor, så få afsenderen tilføjet på appens kundeliste.",
     "Derefter opretter appen selv sagen, hvis mailen stadig ligger i indbakken og er under 30 dage gammel.",
   ];
   const laest = u

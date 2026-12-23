@@ -148,6 +148,7 @@ Testkunde: "TEST Daniel Broe (API-test)", kundenr. 487, id 1DBB9D11-CD39-4180-98
 - `POST Order` tager også `deliveryAddressId`, `departmentId`, `reqno`, `theirref`, `description`, `responsibleId` og `userId` (tildelt), så `POST Order/User` er ikke nødvendig. Prisgrundlaget bliver EXPENSELINES af sig selv.
 - Med `include=employees` står ansvarlig i `responsibleId` og de tildelte i `resources`. `responsibleEmployeeId` er et andet id.
 - Id'er kommer med skiftende store og små bogstaver. Sammenlign uden forskel.
+- `GET Client` ignorerer filtre på navn, søgetekst og mail (testet 23. december 2026). Hele listen (8.814 kunder) kan hentes med `limit=1000` og `start` i ni kald. Kundens mailadresse står på kontaktadressen og mangler ofte.
 - `GET Address` filtrerer på `clientId` og `id`, men ikke på postnummer eller type. `GET File?orderId=` svarer med listen i feltet `file`.
 - Ordretypens navn står i feltet `desciptionList` (stavet sådan).
 - Ingen webhooks og intet kald, der sender en faktura på mail. Polling på `updatedAfter`.

@@ -38,6 +38,8 @@ export const TenantConfig = z.object({
   nyKundeTil: z.array(z.string()).min(1),
   /** I testtilstand behandles kun mails, disse adresser har sendt eller videresendt. */
   testAfsendere: z.array(z.string()),
+  /** Andre adresser end egne domæner, der må videresende for en kunde. Sættes kun i testtilstand (TEST_AFSENDERE), for en afsender kan forfalskes. */
+  videresendere: z.array(z.string()).default([]),
   testkunde: z.object({ navn: z.string(), minubaId: z.string(), kontaktAdresseId: z.string() }),
 });
 export type TenantConfig = z.infer<typeof TenantConfig>;

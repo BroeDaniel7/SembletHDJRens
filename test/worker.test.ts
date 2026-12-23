@@ -191,6 +191,94 @@ describe("indsæt i Claude", () => {
   });
 });
 
+describe("en kunde, som kun Minuba kender", () => {
+  const klient = (navn: string, over: Raekke = {}) => ({ id: `K-${navn}`, name: navn, clientNumber: "900", lastUsedContactAddressId: `A-${navn}`, deleted: false, ...over });
+  const medSvar = (over: Partial<ClaudeSvar> = {}) => ({ spoerg: async (): Promise<ReserveSvar> => ({ status: "svar", svar: { ...SVAR, ...over } }) });
+
+  it("får sagen oprettet med en note om at kontrollere kunden", async () => {
+    const { g, m, k, sendt, raekke } = opsaet();
+    m.kunder = [klient("Anden Forening"), klient("NY BOLIGFORENING A/S")];
+    g.mails = [ukendtMail()];
+    await koer({ ...k, reserve: medSvar() });
+    expect(m.ordrer).toHaveLength(1);
+    expect(m.ordrer[0]).toMatchObject({ clientId: "K-NY BOLIGFORENING A/S", reqno: "4711", state: "ORDER_DRAFT" });
+    expect(m.ordrer[0]!.description).toContain("Kunden er fundet i Minuba på navnet: NY BOLIGFORENING A/S");
+    expect(sendt().map((x) => x.subject)).toEqual([expect.stringMatching(/^Ny rensesag/)]);
+    expect(await raekke()).toMatchObject({ status: "faerdig", vej: "claude", kunde: "minuba:900" });
+  });
+
+  it("i test bliver sagen lagt på testkunden", async () => {
+    const { g, m, k } = opsaet("test");
+    m.kunder = [klient("Ny Boligforening")];
+    g.mails = [{ ...ukendtMail(), from: { emailAddress: { address: "daniel@hdjke.dk" } }, body: { content: "Fra: x <kontor@nyboligforening.dk>\nRekv. 4711. Testgade 4, 5800 Nyborg" } }];
+    await koer({ ...k, reserve: medSvar() });
+    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual([grund.testkunde.minubaId.toLowerCase()]);
+  });
+
+  it("findes den flere gange, afgør mailadressen i Minuba det, og ellers et menneske", async () => {
+    const a = opsaet();
+    a.m.kunder = [klient("Ny Boligforening"), klient("Ny Boligforening ApS", { clientNumber: "901" })];
+    a.g.mails = [ukendtMail()];
+    await koer({ ...a.k, reserve: medSvar() });
+    expect(a.m.skrevet()).toEqual([]);
+    expect(a.sendt()[0].subject).toMatch(/^Ny kunde skal godkendes/);
+    expect(a.sendt()[0].body.content).toContain("- Ny Boligforening ApS (kundenr. 901)");
+    a.m.adresser = [{ id: "A-Ny Boligforening ApS", email: "Faktura@nyboligforening.dk" }];
+    await koer(a.k);
+    expect(a.m.ordrer.map((o) => o.clientId)).toEqual(["K-NY BOLIGFORENING APS"]);
+  });
+
+  it("et personnavn fra en privat mailadresse er ikke nok", async () => {
+    const { g, m, k, sendt } = opsaet();
+    m.kunder = [klient("Test Testesen")];
+    g.mails = [{ ...ukendtMail(), from: { emailAddress: { address: "test@gmail.com" } } }];
+    await koer({ ...k, reserve: medSvar({ kundeNavn: "Test Testesen" }) });
+    expect(m.skrevet()).toEqual([]);
+    expect(sendt()[0].body.content).toContain("- Test Testesen (kundenr. 900)");
+  });
+
+  it("opretter sagen, når kunden senere bliver oprettet i Minuba", async () => {
+    const { g, m, k, sendt } = opsaet();
+    g.mails = [ukendtMail()];
+    await koer({ ...k, reserve: medSvar() });
+    expect(sendt()[0].body.content).toContain("Der er ingen kunde med det navn i Minuba.");
+    m.kunder = [klient("Ny Boligforening")];
+    await koer(k);
+    expect(m.ordrer).toHaveLength(1);
+  });
+
+  it("uden rekv.nr. oprettes sagen, men en ny ordre på samme adresse går til et menneske", async () => {
+    const { g, m, k, sendt } = opsaet();
+    m.kunder = [klient("Ny Boligforening")];
+    g.mails = [ukendtMail(), ukendtMail()];
+    await koer({ ...k, reserve: medSvar({ rekvNr: null }) });
+    expect(m.ordrer).toHaveLength(1);
+    expect(sendt().map((x) => x.subject)).toEqual([expect.stringMatching(/^Ny rensesag/), "Manuel behandling: Stoppet afløb"]);
+    expect(sendt()[1].body.content).toContain(`allerede ordre ${m.ordrer[0]!.orderNumber} på samme adresse`);
+  });
+
+  it("er kunden på listen i forvejen, skal nummeret ligne kundens numre", async () => {
+    const { g, m, k, sendt } = opsaet();
+    const ab = grund.kunder.find((x) => x.noegle === "ab")!;
+    m.kunder = [klient(ab.navn, { id: ab.minubaId }), klient(ab.navn)];
+    g.mails = [ukendtMail()];
+    await koer({ ...k, reserve: medSvar({ kundeNavn: ab.navn }) });
+    expect(m.skrevet()).toEqual([]);
+    expect(sendt()[0].body.content).toContain("Rekvisitionsnummeret 4711 ligner ikke");
+  });
+});
+
+it("en testafsender uden for egne domæner kan videresende, også i flere led", async () => {
+  const { g, m, k, log } = opsaet("test");
+  const kaede = "From: Test <test@gmail.com>\nFrom: Jesper <jesper@hdjke.dk>\nFra: JH <jh@abodense.dk>\nEmne: x";
+  const videresendt = () => abMail({ from: { emailAddress: { address: "test@gmail.com" } }, body: { content: kaede } });
+  g.mails = [videresendt()];
+  await koer(k);
+  expect(log).toEqual([expect.objectContaining({ handling: "sprunget_over", antal: 1 })]);
+  await koer({ ...k, tenant: { ...grund, testAfsendere: ["test@gmail.com"], videresendere: ["test@gmail.com"] } });
+  expect(m.ordrer).toHaveLength(1);
+});
+
 describe("fejl og afbrydelser", () => {
   it("svarer Minuba ikke ved oprettelsen, gøres den samme kladde færdig næste gang", async () => {
     const { g, m, k, sendt } = opsaet();

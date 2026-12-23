@@ -1,0 +1,75 @@
+import { mailAdresse } from "../mail/text.js";
+import type { Kunde, TenantConfig } from "../tenant.js";
+import type { MinubaKlient } from "./klient.js";
+import { MinubaAdresse, MinubaKunde, sammeId } from "./typer.js";
+
+export type KundeOpslag =
+  | { status: "fundet"; kunde: Kunde }
+  /** Ingen eller flere mulige. Navnene er et forslag til den, der afgør det. */
+  | { status: "usikker"; kandidater: string[] };
+
+const SELSKABSFORM = new Set(["a/s", "as", "aps", "i/s", "p/s", "k/s", "ivs", "amba", "fmba", "smba"]);
+const ORGANISATION = /forening|selskab|kommune|region|ejendom|administration|kollegi|fonden|institution|skole|kirke|afdeling|group|gruppen/i;
+/** Domæner, som alle kan have en adresse på. De siger intet om, hvem kunden er. */
+const PRIVATE_DOMAENER = new Set([
+  "gmail.com", "googlemail.com", "hotmail.com", "hotmail.dk", "outlook.com", "outlook.dk", "live.dk", "live.com", "msn.com", "yahoo.com", "yahoo.dk",
+  "icloud.com", "me.com", "mail.dk", "mail.tele.dk", "tdcadsl.dk", "stofanet.dk", "jubii.dk", "ofir.dk", "youmail.dk", "webspeed.dk", "privat.dk", "proton.me",
+]);
+const MAKS_KANDIDATER = 5;
+
+const ord = (navn: string) => navn.toLowerCase().replace(/\./g, "").split(/[\s,]+/).filter(Boolean);
+/** "KB BYG A/S" og "KB Byg" bliver ens. */
+export const normNavn = (navn: string): string =>
+  ord(navn).filter((o) => !SELSKABSFORM.has(o)).join("").replace(/[^a-zæøåéüö0-9]/g, "");
+
+const domaene = (adresse: string) => adresse.split("@")[1] ?? "";
+const erOrganisation = (navn: string) => ORGANISATION.test(navn) || ord(navn).some((o) => SELSKABSFORM.has(o));
+
+/** Alle kunder. GET Client ignorerer filtre på navn og mail (testet 23. december 2026), så listen hentes og gennemsøges her. */
+export const hentKunder = (klient: MinubaKlient): Promise<MinubaKunde[]> => klient.hentAlle("Client", "clients", MinubaKunde);
+
+/**
+ * Finder en kunde, der ikke er på appens kundeliste, ud fra navnet på rekvisitionen.
+ * Kun ét entydigt match bruges. Et personnavn fra en privat mailadresse er ikke nok, for to personer kan hedde det samme:
+ * der skal kundens mailadresse i Minuba også passe.
+ */
+export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle: MinubaKunde[], navn: string, afsender: string): Promise<KundeOpslag> {
+  const n = normNavn(navn);
+  if (n.length < 3) return { status: "usikker", kandidater: [] };
+  const kunder = alle.filter((k) => !k.deleted);
+  const ens = kunder.filter((k) => normNavn(k.name ?? "") === n);
+
+  // Findes kunden flere gange i Minuba, gælder den, der er på appens liste.
+  const paaListen = tenant.kunder.filter((k) => ens.some((e) => sammeId(e.id, k.minubaId)));
+  if (paaListen.length === 1) return { status: "fundet", kunde: paaListen[0]! };
+
+  const fra = mailAdresse(afsender);
+  const privat = PRIVATE_DOMAENER.has(domaene(fra));
+  let valgt = ens.length === 1 && (!privat || erOrganisation(ens[0]!.name ?? "")) ? ens[0]! : null;
+  if (!valgt && ens.length && ens.length <= 10) {
+    const passer: MinubaKunde[] = [];
+    for (const k of ens) {
+      if (!k.lastUsedContactAddressId) continue;
+      const [a] = await klient.hentAlle("Address", "addresses", MinubaAdresse, { id: k.lastUsedContactAddressId });
+      const mail = a?.email ? mailAdresse(a.email) : "";
+      if (mail && (mail === fra || (!privat && domaene(mail) === domaene(fra)))) passer.push(k);
+    }
+    if (passer.length === 1) valgt = passer[0]!;
+  }
+  if (valgt?.lastUsedContactAddressId) {
+    return {
+      status: "fundet",
+      kunde: {
+        noegle: `minuba:${valgt.clientNumber ?? valgt.id}`,
+        navn: valgt.name!.trim(),
+        minubaId: valgt.id,
+        kontaktAdresseId: valgt.lastUsedContactAddressId,
+        afsendere: [],
+        format: null,
+        rekvMoenster: "",
+      },
+    };
+  }
+  const lignende = ens.length || n.length < 5 ? ens : kunder.filter((k) => (normNavn(k.name ?? "").length >= 5) && (normNavn(k.name!).includes(n) || n.includes(normNavn(k.name!))));
+  return { status: "usikker", kandidater: lignende.slice(0, MAKS_KANDIDATER).map((k) => `${k.name!.trim()}${k.clientNumber ? ` (kundenr. ${k.clientNumber})` : ""}`) };
+}

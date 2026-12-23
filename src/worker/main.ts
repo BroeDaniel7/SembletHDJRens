@@ -28,7 +28,9 @@ const tilstand = mode as Tilstand;
 const siden = env.START_FRA?.trim() ? new Date(env.START_FRA) : undefined;
 if (siden && Number.isNaN(siden.getTime())) throw new Error("START_FRA skal være en dato, fx 2026-12-23");
 
-const tenant = loadTenant(env.TENANT_CONFIG?.trim() || "config/tenants/hdj.json");
+const opsaetning = loadTenant(env.TENANT_CONFIG?.trim() || "config/tenants/hdj.json");
+const ekstra = tilstand === "test" ? (env.TEST_AFSENDERE ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean) : [];
+const tenant = { ...opsaetning, testAfsendere: [...opsaetning.testAfsendere, ...ekstra], videresendere: ekstra };
 const graph = graphFraMiljoe(env, tenant, TILSTANDE[tilstand].graph);
 const minuba = minubaFraMiljoe(env, TILSTANDE[tilstand].minuba);
 const reserve = claudeFraMiljoe(env, tenant);

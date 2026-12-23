@@ -1,12 +1,12 @@
 import { tolkSvar, type ClaudeSvar } from "../claude/svar.js";
-import type { TenantConfig } from "../tenant.js";
+import type { Kunde, TenantConfig } from "../tenant.js";
 import { kontroller, type KontrolResultat } from "./kontrol.js";
 import { laesMedRegler } from "./laes.js";
 import type { MailInput, Udtraek } from "./types.js";
 
 export type Afgoerelse =
   /** Sagen må oprettes. */
-  | { vej: "regel" | "claude"; udtraek: Udtraek; kontrol: KontrolResultat }
+  | { vej: "regel" | "claude"; udtraek: Udtraek; kontrol: KontrolResultat; fundetKunde?: Kunde }
   /** Reglerne er ikke sikre, og Claude er ikke spurgt endnu. */
   | { vej: "spoerg_claude"; aarsager: string[]; udtraek: Udtraek | null }
   | TilMenneske;
@@ -19,10 +19,12 @@ export interface TilMenneske {
   udtraek: Udtraek | null;
   /** Kundens navn ifølge Claude. */
   kundeNavn?: string | null;
+  /** Kunder i Minuba, det kan være. Tom, når der ingen er. */
+  kandidater?: string[];
 }
 
-/** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et. */
-export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar | null): Afgoerelse {
+/** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et, og `fundet` kunden fra Minuba, når afsenderen er ukendt. */
+export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar | null, fundet: Kunde | null = null): Afgoerelse {
   const r = laesMedRegler(mail, tenant);
   const udtraek = r.status === "laest" ? r.udtraek : null;
   const kontrol = udtraek && kontroller(udtraek, mail, tenant);
@@ -32,8 +34,9 @@ export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar |
 
   if (svar.antalSager < 1) return { vej: "ikke_rens", aarsager: ["Der er ikke bestilt noget i mailen"], udtraek: null };
   const t = tolkSvar(svar, mail, tenant);
-  const k = kontroller(t.udtraek, mail, tenant, svar.erRensesag);
-  if (k.sikker && !t.tvivl.length) return { vej: "claude", udtraek: t.udtraek, kontrol: k };
+  const u = fundet ? { ...t.udtraek, kundeNoegle: fundet.noegle } : t.udtraek;
+  const k = kontroller(u, mail, tenant, svar.erRensesag, fundet);
+  if (k.sikker && !t.tvivl.length) return { vej: "claude", udtraek: u, kontrol: k, ...(fundet && { fundetKunde: fundet }) };
   const vej = k.ikkeRens ? "ikke_rens" : k.nyKunde && !t.tvivl.length ? "ny_kunde" : "manuel";
-  return { vej, aarsager: [...k.fejl, ...t.tvivl], udtraek: t.udtraek, kundeNavn: svar.kundeNavn };
+  return { vej, aarsager: [...k.fejl, ...t.tvivl], udtraek: u, kundeNavn: svar.kundeNavn };
 }

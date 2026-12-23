@@ -6,8 +6,9 @@ import { GraphFejl, hentMails, manuelMail, markerBehandlet, nySagMail, sendMail,
 import type { HentValg } from "../graph/postkasse.js";
 import { afgoer, type Afgoerelse, type TilMenneske } from "../mail/afgoer.js";
 import { gemEksempel } from "../mail/eksempel.js";
+import { oprindeligAfsender } from "../mail/kunde.js";
 import { mailAdresse } from "../mail/text.js";
-import { brugerMail, faerdiggoerSag, HalvfaerdigSag, MinubaFejl, opretSag, type MinubaKlient, type SagResultat } from "../minuba/index.js";
+import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, MinubaFejl, opretSag, type MinubaKlient, type SagResultat } from "../minuba/index.js";
 import { LoginFejl } from "../oauth.js";
 import type { TenantConfig } from "../tenant.js";
 import type { Aendring, Lager, MailRaekke } from "./lager.js";
@@ -23,6 +24,7 @@ export interface KoerselLog {
   rekvNr?: string | null;
   aarsag?: string;
   ordrenr?: number;
+  antal?: number;
   fejl?: string;
 }
 
@@ -48,6 +50,8 @@ export const tilLog = (aarsager: readonly string[]): string =>
 
 class Dispatcher {
   private fejl = 0;
+  /** Minubas kunder, hentet højst én gang pr. kørsel. */
+  private kunder?: ReturnType<typeof hentKunder>;
   constructor(private readonly k: Koersel) {}
 
   async koer(): Promise<void> {
@@ -69,7 +73,10 @@ class Dispatcher {
     const erSvar = (m: HentetMail) => mellemled !== null && mailAdresse(m.input.from) === mellemled && svarRef(m.input.subject) !== null;
     // Svarene først, så sagerne kan blive færdige i samme kørsel.
     for (const m of mails.filter(erSvar)) await this.forsoeg(m, () => this.modtagSvar(m), false);
-    for (const m of mails.filter((x) => !erSvar(x) && this.maaBehandles(x))) await this.forsoeg(m, () => this.behandl(m), true);
+    const rekvisitioner = mails.filter((m) => !erSvar(m));
+    const klar = rekvisitioner.filter((m) => this.maaBehandles(m));
+    if (klar.length < rekvisitioner.length) this.k.log({ handling: "sprunget_over", antal: rekvisitioner.length - klar.length, aarsag: "Afsenderen er ikke testafsender" });
+    for (const m of klar) await this.forsoeg(m, () => this.behandl(m), true);
     if (!this.fejl) await lager.glemFejl();
   }
 
@@ -140,7 +147,8 @@ class Dispatcher {
     const r = await lager.hent(id, m.modtaget);
     if (r.status === "venter_claude") return;
 
-    let a = afgoer(m.input, tenant, r.claude_svar);
+    let svar = r.claude_svar;
+    let a = afgoer(m.input, tenant, svar);
     if (a.vej === "spoerg_claude") {
       const uafklaret = a;
       const manuel = (aarsag: string): Afgoerelse => ({ ...uafklaret, vej: "manuel", aarsager: [...uafklaret.aarsager, aarsag] });
@@ -149,7 +157,8 @@ class Dispatcher {
         const s = await reserve.spoerg(m);
         if (s.status === "svar") {
           await lager.ret(id, { claude_svar: s.svar });
-          a = afgoer(m.input, tenant, s.svar);
+          svar = s.svar;
+          a = afgoer(m.input, tenant, svar);
         } else a = manuel(s.aarsag);
       } else if (mellemled) {
         const ref = r.claude_ref ?? randomBytes(4).toString("hex");
@@ -162,6 +171,15 @@ class Dispatcher {
     }
     // Kan ikke ske: med et svar fra Claude er der altid en afgørelse.
     if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
+    if (a.vej === "ny_kunde" && a.kundeNavn) {
+      this.kunder ??= hentKunder(this.k.minuba);
+      const o = await findKunde(this.k.minuba, tenant, await this.kunder, a.kundeNavn, oprindeligAfsender(m.input, tenant));
+      if (o.status === "fundet") a = afgoer(m.input, tenant, svar, o.kunde);
+      else a = { ...a, kandidater: o.kandidater };
+      if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
+    }
+    // Kundelisten i Minuba kan være ændret, efter at kladden blev oprettet. Så må sagen ikke meldes som ny.
+    if (!("kontrol" in a) && (r.ordre_id || r.opretter_siden)) throw new Error("Sagen er måske oprettet, men kunden kan ikke længere findes entydigt i Minuba");
     if (r.status === "venter_kunde" && a.vej === "ny_kunde") return;
 
     if (a.vej !== "regel" && eksempelMappe) await gemEksempel(eksempelMappe, m, a);
@@ -201,17 +219,23 @@ class Dispatcher {
       await lager.faerdig(id, { vej: "dublet", ordrenr: sag.ordrenr, aarsag: `Dublet af ordre ${sag.ordrenr}` });
       return log({ handling: "dublet", ...linje, ordrenr: sag.ordrenr });
     }
+    if (sag.status === "mulig_dublet") {
+      const aarsag = `Rekvisitionen har intet nummer, og kunden har allerede ordre ${sag.ordrenr} på samme adresse i Minuba. Appen kan ikke afgøre, om det er den samme sag`;
+      return this.tilMenneske(m, { vej: "manuel", aarsager: [aarsag], udtraek: a.udtraek });
+    }
     await lager.ret(id, { ordre_id: sag.ordreId, ordrenr: sag.ordrenr });
     await this.send(sag.ordreId, "ny_sag", async () =>
       nySagMail({
         ordreId: sag.ordreId,
         ordrenr: sag.ordrenr,
-        kundenavn: tenant.kunder.find((k) => k.noegle === a.udtraek.kundeNoegle)!.navn,
+        kundenavn: (a.fundetKunde ?? tenant.kunder.find((k) => k.noegle === a.udtraek.kundeNoegle)!).navn,
         udtraek: a.udtraek,
         kontrol: a.kontrol,
         filer: m.filer,
         tildelt: [await brugerMail(minuba, tenant, tenant.tildeling.tildelt)],
         ansvarlig: await brugerMail(minuba, tenant, tenant.tildeling.ansvarlig),
+        // Den, der holder kundelisten ved lige, skal også vide, at kunden mangler på den.
+        kopi: a.fundetKunde ? await Promise.all(tenant.nyKundeTil.map((n) => brugerMail(minuba, tenant, n))) : [],
       }),
     );
     await markerBehandlet(graph, id);
@@ -223,7 +247,7 @@ class Dispatcher {
   private async opretIMinuba(m: HentetMail, r: MailRaekke, a: Extract<Afgoerelse, { vej: "regel" | "claude" }>): Promise<SagResultat> {
     const { tenant, lager, minuba } = this.k;
     const id = m.internetMessageId;
-    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: m.filer };
+    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: m.filer, kunde: a.fundetKunde };
     if (r.ordre_id) return faerdiggoerSag(minuba, tenant, input, r.ordre_id);
 
     const maaskeOprettet = r.opretter_siden !== null;
@@ -238,7 +262,7 @@ class Dispatcher {
       throw e;
     }
     // Kladden er vores egen fra et forsøg, hvor svaret fra Minuba ikke kom frem. Rekvisitionen mangler på den.
-    if (sag.status === "dublet" && maaskeOprettet && sag.tilstand === "ORDER_DRAFT") return faerdiggoerSag(minuba, tenant, input, sag.ordreId);
+    if ((sag.status === "dublet" || sag.status === "mulig_dublet") && maaskeOprettet && sag.tilstand === "ORDER_DRAFT") return faerdiggoerSag(minuba, tenant, input, sag.ordreId);
     return sag;
   }
 

@@ -14,6 +14,7 @@ export class FalskMinuba {
   adresser: Raekke[] = [];
   filer: Raekke[] = [];
   brugere: Raekke[] = [];
+  kunder: Raekke[] = [];
   kald: { metode: string; sti: string; p: URLSearchParams | FormData }[] = [];
   /** Kan overtage et kald. undefined = svar som normalt. */
   greb: (metode: string, sti: string) => Response | undefined = () => undefined;
@@ -38,6 +39,8 @@ export class FalskMinuba {
   private vaelg(sti: string, p: URLSearchParams): [string, Raekke[]] {
     const id = p.get("id")?.toLowerCase();
     if (sti === "User") return ["users", this.brugere];
+    if (sti === "Client") return ["clients", this.kunder];
+    if (sti === "Address" && id) return ["addresses", this.adresser.filter((a) => a.id.toLowerCase() === id)];
     if (sti === "File") return ["file", this.filer.filter((f) => f.orderId === p.get("orderId"))];
     if (sti === "Address") return ["addresses", this.adresser.filter((a) => a.clientId?.toLowerCase() === p.get("clientId")?.toLowerCase())];
     if (id) return ["orders", this.ordrer.filter((o) => o.id.toLowerCase() === id)];
@@ -53,7 +56,7 @@ export class FalskMinuba {
     if (sti === "Order") {
       const skabelon = optaget.ordre.orders[0];
       // Som i Minuba: kontaktadressen kopieres, og id'er kommer tilbage med store bogstaver.
-      this.ordrer.push({ ...skabelon, ...f, id, clientId: String(f.clientId).toUpperCase(), contactAddressId: "KOPI", resources: p.getAll("userId").map((x) => ({ id: x })) });
+      this.ordrer.push({ ...skabelon, reqno: "", theirref: "", ...f, id, clientId: String(f.clientId).toUpperCase(), contactAddressId: "KOPI", deliveryAddress: this.adresser.find((a) => a.id === f.deliveryAddressId), resources: p.getAll("userId").map((x) => ({ id: x })) });
     }
     if (sti === "File") this.filer.push({ id, name: f.name, orderId: f.orderId, size: ((p as FormData).get("file1") as File).size });
     return svar({ success: "true", entityid: id });

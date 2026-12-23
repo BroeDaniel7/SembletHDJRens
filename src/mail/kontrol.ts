@@ -1,4 +1,4 @@
-import type { TenantConfig } from "../tenant.js";
+import type { Kunde, TenantConfig } from "../tenant.js";
 import type { MailInput, Udtraek } from "./types.js";
 import { digits } from "./text.js";
 import { erAkut, erOpfoelgning, erRens, foreslaaOrdretype } from "./vurder.js";
@@ -26,17 +26,20 @@ export interface KontrolResultat {
  * adressen har gade, nummer og postnummer, der er en opgavetekst, og det er en rense- eller spulesag.
  * Er afsenderen ukendt, er der intet mønster at holde rekv.nr. op imod. Det må mangle, men skal kunne genfindes i mailen.
  * `claudeRens` er Claudes svar på, om det er en rensesag. Det afgør sagen, når søgeordene ikke kan. Er de uenige, afgør et menneske den.
+ * `fundet` er kunden, når afsenderen ikke er på kundelisten, men kunden er fundet i Minuba.
  * Mangler kun lejertelefon eller lejernavn, oprettes sagen alligevel med en note.
  */
-export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, claudeRens: boolean | null = null): KontrolResultat {
+export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, claudeRens: boolean | null = null, fundet: Kunde | null = null): KontrolResultat {
   const kundeFejl: string[] = [];
   const fejl: string[] = [];
   const noter = [...u.noter];
 
   const afsender = oprindeligAfsender(mail, tenant);
   const kundeAfsender = kundeFraAfsender(afsender, tenant);
-  const kunde = tenant.kunder.find((k) => k.noegle === u.kundeNoegle) ?? null;
-  if (!kundeAfsender) kundeFejl.push(`Kan ikke se, hvem kunden er: afsenderen (${afsender}) er ikke på kundelisten`);
+  const kunde = fundet ?? tenant.kunder.find((k) => k.noegle === u.kundeNoegle) ?? null;
+  const paaListen = !fundet || tenant.kunder.some((k) => k.noegle === fundet.noegle);
+  if (fundet) noter.push(`Afsenderen er ikke på appens kundeliste. Kunden er fundet i Minuba på navnet: ${fundet.navn}. Kontrollér, at det er den rigtige`);
+  else if (!kundeAfsender) kundeFejl.push(`Kan ikke se, hvem kunden er: afsenderen (${afsender}) er ikke på kundelisten`);
   else if (!kunde) kundeFejl.push("Kan ikke se, hvem kunden er");
   else if (kunde.noegle !== kundeAfsender.noegle && !(kundeAfsender.format === "AB" && kunde.fakturaTilIndeholder)) {
     kundeFejl.push(`Kunden passer ikke til afsenderen: rekvisitionen peger på ${kunde.navn}, men mailen er fra ${kundeAfsender.navn}`);
@@ -46,7 +49,9 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, cl
   if (!kundeAfsender) {
     const kanSoeges = mail.attachments.every((a) => a.text);
     const kilde = [mail.subject, mail.body, ...mail.attachments.map((a) => a.text ?? "")].join("\n");
-    if (!rekv) noter.push("Rekvisitionsnummeret mangler på rekvisitionen");
+    if (!rekv && !(fundet && paaListen)) noter.push("Rekvisitionsnummeret mangler på rekvisitionen");
+    else if (!rekv) fejl.push("Rekvisitionsnummeret mangler");
+    else if (fundet && !new RegExp(fundet.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${fundet.navn}s numre`);
     else if (kanSoeges && !kilde.includes(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} kan ikke genfindes i mailen`);
   } else if (!rekv) fejl.push("Rekvisitionsnummeret mangler");
   else if (kunde && !new RegExp(kunde.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${kunde.navn}s numre`);
@@ -75,7 +80,7 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, cl
   return {
     sikker: kundeFejl.length === 0 && fejl.length === 0 && !ikkeRens,
     ikkeRens,
-    nyKunde: !kundeAfsender && fejl.length === 0 && !ikkeRens,
+    nyKunde: !kundeAfsender && !fundet && fejl.length === 0 && !ikkeRens,
     fejl: [...(ikkeRens ? ["Ikke en rensesag"] : []), ...kundeFejl, ...fejl],
     noter,
     ordretype: foreslaaOrdretype(helTekst, tenant),
