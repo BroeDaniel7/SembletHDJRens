@@ -3,6 +3,7 @@ dist/
 .env
 *.env
 .tokens/
+.data/
 # Rigtige rekvisitioner med persondata. Må aldrig i git.
 fixtures/private/
 /eksempler/

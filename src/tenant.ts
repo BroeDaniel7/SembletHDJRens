@@ -32,6 +32,12 @@ export const TenantConfig = z.object({
   manuelBehandlingTil: z.string(),
   /** Afbryderen til Claude-reserven. Uden API-nøgle er den også slået fra. */
   claudeReserve: z.boolean(),
+  /** Uden API-nøgle sendes spørgsmålet til denne bruger på mail, som sætter det ind i Claude og svarer på mailen. Kun til test. */
+  claudeViaMail: z.string().optional(),
+  /** Brugere, der godkender en ny kunde. */
+  nyKundeTil: z.array(z.string()).min(1),
+  /** I testtilstand behandles kun mails, disse adresser har sendt eller videresendt. */
+  testAfsendere: z.array(z.string()),
   testkunde: z.object({ navn: z.string(), minubaId: z.string(), kontaktAdresseId: z.string() }),
 });
 export type TenantConfig = z.infer<typeof TenantConfig>;

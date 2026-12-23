@@ -89,5 +89,8 @@
   "tildeling": { "ansvarlig": "daniel", "tildelt": "daniel" },
   "manuelBehandlingTil": "daniel",
   "claudeReserve": true,
+  "claudeViaMail": "daniel",
+  "nyKundeTil": ["daniel"],
+  "testAfsendere": ["daniel@hdjke.dk"],
   "testkunde": { "navn": "TEST Daniel Broe (API-test)", "minubaId": "1DBB9D11-CD39-4180-988B-5166219B30A9", "kontaktAdresseId": "D1F4F5CE-DF92-44C6-A04D-CCF1392C024C" }
 }

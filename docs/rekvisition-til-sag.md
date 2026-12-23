@@ -54,7 +54,7 @@ Minubas API kan ikke søge kunder på navn. Brug denne liste og udvid den ved hv
 Regler:
 - **Fakturamodtageren vinder over brevhovedet.** AB administrerer andre foreninger; feltet "Faktura skal stiles" afgør kunden.
 - **Dubletter i Minuba:** Arbejdernes Boligforening findes også som en gammel kunde (134ef940-…, 2 fakturaer fra 2020). TDC findes i 6 varianter; HDJ bruger "TDC A/S". Vælg altid id'et fra listen.
-- Opret aldrig en ny erhvervskunde automatisk. Ukendt afsender går i tjek-køen.
+- Opret aldrig en ny erhvervskunde automatisk. Ukendt afsender læses af Claude, og et menneske godkender kunden, før sagen oprettes (ændret 23. december 2026).
 
 ## 4. Udtræksskema
 

@@ -1,4 +1,4 @@
-import type { Afgoerelse } from "../mail/afgoer.js";
+import type { TilMenneske } from "../mail/afgoer.js";
 import type { TenantConfig } from "../tenant.js";
 import { oprindeligAfsender } from "../mail/kunde.js";
 import { helAdresse } from "../minuba/adresse.js";
@@ -7,9 +7,9 @@ import type { NyMail } from "./send.js";
 
 export interface ManuelSag {
   mail: Pick<HentetMail, "input" | "filer" | "udeladt" | "modtaget">;
-  afgoerelse: Pick<Extract<Afgoerelse, { vej: "manuel" | "ikke_rens" }>, "vej" | "aarsager" | "udtraek">;
-  /** Mailadressen på den, der tager tvivlssager (manuelBehandlingTil i kundeopsætningen). */
-  til: string;
+  afgoerelse: TilMenneske;
+  /** Mailadresserne på dem, der tager sagen (manuelBehandlingTil eller nyKundeTil i kundeopsætningen). */
+  til: string[];
 }
 
 const dato = new Intl.DateTimeFormat("da-DK", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Copenhagen" });
@@ -26,10 +26,35 @@ function uddrag(body: string): string {
   return tekst.length > MAKS_TEKST ? `${tekst.slice(0, MAKS_TEKST)} …` : tekst;
 }
 
+const TEKSTER: Record<TilMenneske["vej"], { emne: string; start: string }> = {
+  manuel: { emne: "Manuel behandling", start: "Appen er ikke sikker på denne mail, så der er ikke oprettet noget i Minuba." },
+  ikke_rens: { emne: "Ikke en rensesag", start: "Mailen er ikke en rensesag, så der er ikke oprettet noget i Minuba." },
+  ny_kunde: { emne: "Ny kunde skal godkendes", start: "Det ligner en rensesag fra en kunde, appen ikke kender. Der er ikke oprettet noget i Minuba endnu." },
+  fejl: { emne: "Fejl", start: "Appen kunne ikke gøre denne mail færdig. Kontrollér i Minuba, om sagen er oprettet, før du opretter den selv." },
+};
+
+/** En kunde på listen, som navnet kan være. Kun et forslag til den, der godkender. */
+function ligner(navn: string, tenant: TenantConfig): string | null {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-zæøå0-9]/g, "");
+  const n = norm(navn);
+  return n.length < 4 ? null : (tenant.kunder.find((k) => norm(k.navn).includes(n) || n.includes(norm(k.navn)))?.navn ?? null);
+}
+
 /** Beskeden om en mail, appen ikke selv opretter. Skal sendes én gang pr. mail. */
 export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: TenantConfig): NyMail {
   const u = a.udtraek;
-  const ikkeRens = a.vej === "ikke_rens";
+  const { emne, start } = TEKSTER[a.vej];
+  const forslag = a.kundeNavn ? ligner(a.kundeNavn, tenant) : null;
+  const nyKunde = [
+    "",
+    `Kunde ifølge rekvisitionen: ${a.kundeNavn ?? "står der ikke"}`,
+    ...(forslag ? [`Det kan være ${forslag}, som er på kundelisten i forvejen, bare med en ny afsender.`] : []),
+    "",
+    "Det skal du gøre:",
+    "1. Kontrollér, at kunden er rigtig og findes i Minuba.",
+    "2. Få kunden og afsenderen tilføjet på appens kundeliste.",
+    "Derefter opretter appen selv sagen, hvis mailen stadig ligger i indbakken og er under 30 dage gammel.",
+  ];
   const laest = u
     ? [
         ["Rekv.nr.", u.rekvNr],
@@ -40,8 +65,9 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
       ].flatMap(([navn, v]) => (v ? [`${navn}: ${v}`] : []))
     : [];
   const linjer = [
-    ikkeRens ? "Mailen er ikke en rensesag, så der er ikke oprettet noget i Minuba." : "Appen er ikke sikker på denne mail, så der er ikke oprettet noget i Minuba.",
-    `Mailen ligger stadig i indbakken i den fælles postkasse.`,
+    start,
+    ...(a.vej === "fejl" ? [] : ["Mailen ligger stadig i indbakken i den fælles postkasse."]),
+    ...(a.vej === "ny_kunde" ? nyKunde : []),
     "",
     "Årsag:",
     ...a.aarsager.map((x) => `- ${x}`),
@@ -53,5 +79,5 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
     ...(mail.udeladt.length ? ["", `Vedhæftninger, der ikke er med her: ${mail.udeladt.join(", ")}`] : []),
     ...(mail.filer.length ? [] : ["", "Mailens tekst:", uddrag(mail.input.body)]),
   ];
-  return { til: [til], emne: `${ikkeRens ? "Ikke en rensesag" : "Manuel behandling"}: ${mail.input.subject || "(uden emne)"}`, tekst: linjer.join("\n"), filer: mail.filer };
+  return { til, emne: `${emne}: ${mail.input.subject || "(uden emne)"}`, tekst: linjer.join("\n"), filer: mail.filer };
 }

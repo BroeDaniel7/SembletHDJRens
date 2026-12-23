@@ -8,7 +8,7 @@ import type { Afgoerelse } from "./afgoer.js";
  * Gemmer en mail, som reglerne ikke klarede, så den kan blive til en ny regel og en ny test.
  * Mappen indeholder persondata og må aldrig ligge i git. Gemmes den samme mail igen, overskrives den.
  */
-export async function gemEksempel(mappe: string, mail: ReserveMail, a: Afgoerelse): Promise<string> {
+export async function gemEksempel(mappe: string, mail: ReserveMail, a: Exclude<Afgoerelse, { vej: "spoerg_claude" }>): Promise<string> {
   const id = createHash("sha256").update(mail.internetMessageId).digest("hex").slice(0, 16);
   const sti = join(mappe, id);
   await mkdir(sti, { recursive: true, mode: 0o700 });

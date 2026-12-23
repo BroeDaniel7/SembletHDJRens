@@ -9,91 +9,9 @@ import { laesMedRegler } from "../src/mail/laes.js";
 import { kontroller } from "../src/mail/kontrol.js";
 import type { MailInput } from "../src/mail/types.js";
 import { loadTenant } from "../src/tenant.js";
+import { bilag, FalskGraph, mail, PDF, svar, type Raekke } from "./falske.js";
 
 const tenant = loadTenant("config/tenants/hdj.json");
-const POSTKASSE = "/users/spuling%40hdjke.dk";
-const PDF = new TextEncoder().encode("%PDF-1.4");
-type Raekke = Record<string, any>;
-
-const svar = (data: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(data), { status, headers });
-
-/** Efterligner de dele af Microsoft Graph, adapteren bruger. */
-class FalskGraph {
-  mapper: Raekke[] = [
-    { id: "IND", displayName: "Inbox" },
-    { id: "BEH", displayName: "Behandlet" },
-  ];
-  mails: Raekke[] = [];
-  kald: { metode: string; sti: string; url: URL; body: any; headers: Record<string, string> }[] = [];
-  greb: (metode: string, sti: string) => Response | undefined = () => undefined;
-  sideStoerrelse = 1000;
-
-  aendringer = () => this.kald.filter((k) => k.metode !== "GET");
-
-  fetch = (async (input: string, init: RequestInit) => {
-    const url = new URL(input);
-    const sti = url.pathname.replace("/v1.0", "").replace(POSTKASSE, "");
-    const metode = init.method!;
-    const body = init.body ? JSON.parse(String(init.body)) : undefined;
-    this.kald.push({ metode, sti, url, body, headers: init.headers as Record<string, string> });
-    return this.greb(metode, sti) ?? this.rute(metode, sti, url, body);
-  }) as unknown as typeof fetch;
-
-  private liste(url: URL, alle: Raekke[]): Response {
-    const fra = Number(url.searchParams.get("$skip") ?? 0);
-    const naeste = new URL(url);
-    naeste.searchParams.set("$skip", String(fra + this.sideStoerrelse));
-    return svar({ value: alle.slice(fra, fra + this.sideStoerrelse), ...(fra + this.sideStoerrelse < alle.length ? { "@odata.nextLink": naeste.href } : {}) });
-  }
-
-  private rute(metode: string, sti: string, url: URL, body: any): Response {
-    if (sti === "/me/sendMail") return new Response(null, { status: 202 });
-    if (sti === "/mailFolders") return this.liste(url, this.mapper);
-    if (sti === "/mailFolders/inbox") return svar({ id: "IND" });
-    let m = /^\/mailFolders\/([^/]+)\/messages$/.exec(sti);
-    if (m) return this.liste(url, this.mails.filter((x) => x.parentFolderId === (m![1] === "inbox" ? "IND" : m![1])));
-    if (sti === "/messages") {
-      const noegle = /^internetMessageId eq '(.*)'$/.exec(url.searchParams.get("$filter")!)![1]!.replace(/''/g, "'");
-      return this.liste(url, this.mails.filter((x) => x.internetMessageId === noegle));
-    }
-    m = /^\/messages\/([^/]+)(.*)$/.exec(sti);
-    const mail = this.mails.find((x) => x.id === decodeURIComponent(m?.[1] ?? ""));
-    if (!m || !mail) return svar({ error: { code: "ErrorItemNotFound", message: "hemmeligt indhold" } }, 404);
-    if (metode === "PATCH") return svar(Object.assign(mail, body));
-    if (m[2] === "/move") {
-      // Som i Exchange: mailen får et nyt id i den nye mappe.
-      Object.assign(mail, { id: `${mail.id}-flyttet`, parentFolderId: body.destinationId });
-      return svar(mail, 201);
-    }
-    if (m[2] === "/attachments") return this.liste(url, mail.bilag.map(({ indhold: _, ...v }: Raekke) => v));
-    const bilag = mail.bilag.find((v: Raekke) => m![2] === `/attachments/${v.id}/$value`);
-    return new Response(bilag.indhold);
-  }
-}
-
-let nr = 0;
-const bilag = (v: Raekke = {}): Raekke => ({
-  "@odata.type": "#microsoft.graph.fileAttachment",
-  id: `V${++nr}`,
-  name: "rekvisition.pdf",
-  contentType: "application/pdf",
-  size: 50_000,
-  isInline: false,
-  indhold: PDF,
-  ...v,
-});
-const mail = (m: Raekke = {}): Raekke => ({
-  id: `M${++nr}`,
-  internetMessageId: `<${nr}@example.com>`,
-  subject: "Emne",
-  from: { emailAddress: { name: "Navn", address: "x@abodense.dk" } },
-  receivedDateTime: "2026-12-22T09:00:00Z",
-  isRead: false,
-  body: { contentType: "text", content: "Tekst" },
-  parentFolderId: "IND",
-  bilag: [],
-  ...m,
-});
 
 function opsaet(tilstand: GraphTilstand = "skriv") {
   const m = new FalskGraph();

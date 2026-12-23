@@ -1,28 +1,39 @@
-import type { ClaudeReserve, ReserveMail } from "../claude/reserve.js";
+import { tolkSvar, type ClaudeSvar } from "../claude/svar.js";
 import type { TenantConfig } from "../tenant.js";
 import { kontroller, type KontrolResultat } from "./kontrol.js";
 import { laesMedRegler } from "./laes.js";
-import type { Udtraek } from "./types.js";
+import type { MailInput, Udtraek } from "./types.js";
 
 export type Afgoerelse =
   /** Sagen må oprettes. */
   | { vej: "regel" | "claude"; udtraek: Udtraek; kontrol: KontrolResultat }
-  /** Opret intet, og send mail om manuel behandling. */
-  | { vej: "manuel" | "ikke_rens"; aarsager: string[]; udtraek: Udtraek | null; spurgtClaude: boolean };
+  /** Reglerne er ikke sikre, og Claude er ikke spurgt endnu. */
+  | { vej: "spoerg_claude"; aarsager: string[]; udtraek: Udtraek | null }
+  | TilMenneske;
 
-/** Regler først, så Claude, og ellers et menneske. Kaldes én gang pr. mail, for hvert kald til Claude koster penge. */
-export async function afgoer(mail: ReserveMail, tenant: TenantConfig, reserve: Pick<ClaudeReserve, "laes"> | null): Promise<Afgoerelse> {
-  const r = laesMedRegler(mail.input, tenant);
+/** Opret intet, og giv et menneske besked. */
+export interface TilMenneske {
+  /** fejl: teknisk fejl, som nye forsøg ikke har løst. */
+  vej: "manuel" | "ikke_rens" | "ny_kunde" | "fejl";
+  aarsager: string[];
+  udtraek: Udtraek | null;
+  /** Kundens navn ifølge Claude. */
+  kundeNavn?: string | null;
+}
+
+/** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et. */
+export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar | null): Afgoerelse {
+  const r = laesMedRegler(mail, tenant);
   const udtraek = r.status === "laest" ? r.udtraek : null;
-  const kontrol = udtraek && kontroller(udtraek, mail.input, tenant);
+  const kontrol = udtraek && kontroller(udtraek, mail, tenant);
   if (udtraek && kontrol?.sikker) return { vej: "regel", udtraek, kontrol };
-  const aarsager = kontrol ? kontrol.fejl : r.status === "ingen_regel" ? [r.aarsag] : [];
-  if (kontrol?.ikkeRens) return { vej: "ikke_rens", aarsager, udtraek, spurgtClaude: false };
-  if (!r.kundeKendt || !reserve) return { vej: "manuel", aarsager, udtraek, spurgtClaude: false };
+  if (kontrol?.ikkeRens) return { vej: "ikke_rens", aarsager: kontrol.fejl, udtraek };
+  if (!svar) return { vej: "spoerg_claude", aarsager: r.status === "ingen_regel" ? [r.aarsag] : kontrol!.fejl, udtraek };
 
-  const svar = await reserve.laes(mail, tenant);
-  if (svar.status === "ikke_laest") return { vej: "manuel", aarsager: [...aarsager, svar.aarsag], udtraek, spurgtClaude: true };
-  const k = kontroller(svar.udtraek, mail.input, tenant);
-  if (k.sikker && !svar.tvivl.length) return { vej: "claude", udtraek: svar.udtraek, kontrol: k };
-  return { vej: k.ikkeRens ? "ikke_rens" : "manuel", aarsager: [...k.fejl, ...svar.tvivl], udtraek: svar.udtraek, spurgtClaude: true };
+  if (svar.antalSager < 1) return { vej: "ikke_rens", aarsager: ["Der er ikke bestilt noget i mailen"], udtraek: null };
+  const t = tolkSvar(svar, mail, tenant);
+  const k = kontroller(t.udtraek, mail, tenant, svar.erRensesag);
+  if (k.sikker && !t.tvivl.length) return { vej: "claude", udtraek: t.udtraek, kontrol: k };
+  const vej = k.ikkeRens ? "ikke_rens" : k.nyKunde && !t.tvivl.length ? "ny_kunde" : "manuel";
+  return { vej, aarsager: [...k.fejl, ...t.tvivl], udtraek: t.udtraek, kundeNavn: svar.kundeNavn };
 }

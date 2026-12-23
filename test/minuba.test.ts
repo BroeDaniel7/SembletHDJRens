@@ -14,70 +14,14 @@ import { MinubaLogin } from "../src/minuba/token.js";
 import { MinubaAdresse, MinubaFil, MinubaOrdre } from "../src/minuba/typer.js";
 import { FilTokenLager } from "../src/oauth.js";
 import { loadTenant } from "../src/tenant.js";
+import { FalskMinuba, optaget, svar, type Raekke } from "./falske.js";
 
 const tenant = loadTenant("config/tenants/hdj.json");
-// Svarene er optaget på testkunde 487 den 22. december 2026.
-const optaget = JSON.parse(readFileSync("fixtures/minuba/svar.json", "utf8"));
 const NU = new Date("2026-12-01T10:00:00Z");
 const DANIEL = tenant.brugere.daniel!.minubaId;
 const FAB = tenant.kunder.find((k) => k.noegle === "fab")!;
 const AB = tenant.kunder.find((k) => k.noegle === "ab")!;
 const HEDELUND = tenant.kunder.find((k) => k.noegle === "hedelund")!;
-
-type Raekke = Record<string, any>;
-const svar = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
-
-/** Efterligner Minuba, som API'et opførte sig i testen: filtre på kunde og rekv.nr. ignoreres på ordrer, og der bladres med `start`. */
-class FalskMinuba {
-  ordrer: Raekke[] = [];
-  adresser: Raekke[] = [];
-  filer: Raekke[] = [];
-  brugere: Raekke[] = [];
-  kald: { metode: string; sti: string; p: URLSearchParams | FormData }[] = [];
-  /** Kan overtage et kald. undefined = svar som normalt. */
-  greb: (metode: string, sti: string) => Response | undefined = () => undefined;
-
-  skrevet = (sti?: string) => this.kald.filter((k) => k.metode === "POST" && (!sti || k.sti === sti));
-
-  fetch = (async (input: string, init: RequestInit) => {
-    const url = new URL(input);
-    const sti = url.pathname.replace("/api/1/", "");
-    const metode = init.method!;
-    const p = metode === "GET" ? url.searchParams : (init.body as URLSearchParams | FormData);
-    this.kald.push({ metode, sti, p });
-    const overtaget = this.greb(metode, sti);
-    if (overtaget) return overtaget;
-    if (metode === "POST") return this.opret(sti, p);
-    if (Number(p.get("limit")) > 1000) return svar(optaget.afvist);
-    const [felt, alle] = this.vaelg(sti, p as URLSearchParams);
-    const start = Number(p.get("start") ?? 0);
-    return svar({ success: "true", totalCount: alle.length, [felt]: alle.slice(start, start + Number(p.get("limit") ?? 100)) });
-  }) as unknown as typeof fetch;
-
-  private vaelg(sti: string, p: URLSearchParams): [string, Raekke[]] {
-    const id = p.get("id")?.toLowerCase();
-    if (sti === "User") return ["users", this.brugere];
-    if (sti === "File") return ["file", this.filer.filter((f) => f.orderId === p.get("orderId"))];
-    if (sti === "Address") return ["addresses", this.adresser.filter((a) => a.clientId?.toLowerCase() === p.get("clientId")?.toLowerCase())];
-    if (id) return ["orders", this.ordrer.filter((o) => o.id.toLowerCase() === id)];
-    const s = p.get("state");
-    const navn: Record<string, string> = { orderDraft: "ORDER_DRAFT", completed: "COMPLETED", closed: "CLOSED", rejected: "REJECTED" };
-    return ["orders", this.ordrer.filter((o) => (s ? o.state === navn[s] : !["CLOSED", "REJECTED"].includes(o.state)))];
-  }
-
-  private opret(sti: string, p: URLSearchParams | FormData): Response {
-    const id = `NY-${sti}-${this.kald.length}`;
-    const f = Object.fromEntries([...(p as FormData).entries()].filter(([, v]) => typeof v === "string"));
-    if (sti === "Address") this.adresser.push({ ...f, id });
-    if (sti === "Order") {
-      const skabelon = optaget.ordre.orders[0];
-      // Som i Minuba: kontaktadressen kopieres, og id'er kommer tilbage med store bogstaver.
-      this.ordrer.push({ ...skabelon, ...f, id, clientId: String(f.clientId).toUpperCase(), contactAddressId: "KOPI", resources: p.getAll("userId").map((x) => ({ id: x })) });
-    }
-    if (sti === "File") this.filer.push({ id, name: f.name, orderId: f.orderId, size: ((p as FormData).get("file1") as File).size });
-    return svar({ success: "true", entityid: id });
-  }
-}
 
 function opsaet(tilstand: SkriveTilstand = "kladde") {
   const m = new FalskMinuba();

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { claudeFraMiljoe, ClaudeReserve, type ClaudeLog, type ReserveMail } from "../src/claude/reserve.js";
 import { manuelMail } from "../src/graph/manuel.js";
-import { afgoer } from "../src/mail/afgoer.js";
+import { ClaudeSvar } from "../src/claude/svar.js";
+import { indsaetMail, laesIndsatSvar, svarRef } from "../src/claude/mellemled.js";
+import { afgoer as afgoerMail } from "../src/mail/afgoer.js";
 import { gemEksempel } from "../src/mail/eksempel.js";
 import type { MailInput } from "../src/mail/types.js";
 import { loadTenant } from "../src/tenant.js";
@@ -41,6 +43,8 @@ const SVAR = {
   bestillerMail: null,
   ean: null,
   fakturaTil: null,
+  kundeNavn: "Barfoed Group",
+  erRensesag: true as boolean | null,
   antalSager: 1,
   tvivl: [] as string[],
 };
@@ -65,20 +69,19 @@ function opsaet(svar: unknown = SVAR, { status = 200, stop = "end_turn" } = {}) 
   return { reserve: new ClaudeReserve({ klient, model: "claude-sonnet-5-5", log: (l) => log.push(l) }), log, kald };
 }
 
+/** Som i dispatcheren: Claude spørges kun, når reglerne ikke er sikre. */
+async function afgoer(mail: ReserveMail, reserve: ClaudeReserve | null) {
+  const a = afgoerMail(mail.input, tenant, null);
+  if (a.vej !== "spoerg_claude" || !reserve) return a;
+  const s = await reserve.spoerg(mail);
+  return s.status === "svar" ? afgoerMail(mail.input, tenant, s.svar) : { ...a, aarsager: [...a.aarsager, s.aarsag] };
+}
+
 describe("regler først", () => {
   it("spørger ikke Claude, når reglerne er sikre", async () => {
     const { reserve, kald } = opsaet();
-    const a = await afgoer({ internetMessageId: "<1>", input: fixture("ab-140095"), filer: [pdf] }, tenant, reserve);
+    const a = await afgoer({ internetMessageId: "<1>", input: fixture("ab-140095"), filer: [pdf] }, reserve);
     expect(a.vej).toBe("regel");
-    expect(kald).toHaveLength(0);
-  });
-
-  it("sender ikke mails fra ukendte afsendere til Claude", async () => {
-    const { reserve, kald } = opsaet();
-    const mail = barfoed();
-    mail.input.from = "privat@example.com";
-    const a = await afgoer(mail, tenant, reserve);
-    expect(a).toMatchObject({ vej: "manuel", spurgtClaude: false, aarsager: [expect.stringContaining("ikke på kundelisten")] });
     expect(kald).toHaveLength(0);
   });
 
@@ -86,7 +89,7 @@ describe("regler først", () => {
     const { reserve, kald } = opsaet();
     const input = fixture("ab-140095");
     input.attachments[0]!.text = input.attachments[0]!.text!.replace("Stoppet Kv", "Sprunget vandrør");
-    const a = await afgoer({ internetMessageId: "<1>", input: { ...input, subject: "Rek. 140095" }, filer: [pdf] }, tenant, reserve);
+    const a = await afgoer({ internetMessageId: "<1>", input: { ...input, subject: "Rek. 140095" }, filer: [pdf] }, reserve);
     expect(a).toMatchObject({ vej: "ikke_rens", aarsager: ["Ikke en rensesag"] });
     expect(kald).toHaveLength(0);
   });
@@ -94,15 +97,15 @@ describe("regler først", () => {
   it("lader ikke reglerne læse kun den ene af to PDF'er", async () => {
     const input = fixture("ab-140095");
     input.attachments.push({ ...input.attachments[0]!, filename: "nr2.pdf" });
-    const a = await afgoer({ internetMessageId: "<1>", input, filer: [pdf, pdf] }, tenant, null);
-    expect(a).toMatchObject({ vej: "manuel", aarsager: ["Mailen fra ARBEJDERNES BOLIGFORENING har 2 PDF'er"] });
+    const a = await afgoer({ internetMessageId: "<1>", input, filer: [pdf, pdf] }, null);
+    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: ["Mailen fra ARBEJDERNES BOLIGFORENING har 2 PDF'er"] });
   });
 });
 
 describe("Claude-reserven", () => {
   it("læser en mail uden faste regler, og svaret går gennem de samme kontroller", async () => {
     const { reserve, kald, log } = opsaet();
-    const a = await afgoer(barfoed(), tenant, reserve);
+    const a = await afgoer(barfoed(), reserve);
     if (a.vej !== "claude") throw new Error(JSON.stringify(a));
     expect(a.udtraek).toMatchObject({ format: "CLAUDE", kundeNoegle: "barfoed", rekvNr: "53692", lejerTelefoner: ["20000003"] });
     expect(a.kontrol.noter[0]).toContain("Læst af Claude");
@@ -122,23 +125,23 @@ describe("Claude-reserven", () => {
     ["tvivl", { tvivl: ["Husnummeret er utydeligt"] }, "Husnummeret er utydeligt"],
     ["flere sager", { antalSager: 3 }, "Der er 3 sager i samme mail"],
   ])("sender til manuel behandling ved %s", async (_navn, over, aarsag) => {
-    const a = await afgoer(barfoed(), tenant, opsaet({ ...SVAR, ...over }).reserve);
-    expect(a).toMatchObject({ vej: "manuel", spurgtClaude: true });
+    const a = await afgoer(barfoed(), opsaet({ ...SVAR, ...over }).reserve);
+    expect(a).toMatchObject({ vej: "manuel" });
     if (a.vej === "manuel") expect(a.aarsager.join("\n")).toContain(aarsag);
   });
 
   it("afviser en adresse og en telefon, der ikke står i teksten", async () => {
     const mail = barfoed({ filer: [] });
     mail.input.attachments = [];
-    const a = await afgoer(mail, tenant, opsaet().reserve);
+    const a = await afgoer(mail, opsaet().reserve);
     expect(a).toMatchObject({ vej: "manuel", aarsager: [expect.stringContaining("arbejdsadresse"), expect.stringContaining("telefonnummer")] });
     mail.input.body += "\nTestgade 4, 1. tv\n5800 Nyborg\nTlf. 2000 0003";
-    expect((await afgoer(mail, tenant, opsaet().reserve)).vej).toBe("claude");
+    expect((await afgoer(mail, opsaet().reserve)).vej).toBe("claude");
   });
 
   it("dropper en ugyldig dato", async () => {
-    const a = await afgoer(barfoed(), tenant, opsaet({ ...SVAR, rekvDato: "2026-02-31" }).reserve);
-    expect(a.udtraek?.rekvDato).toBeNull();
+    const a = await afgoer(barfoed(), opsaet({ ...SVAR, rekvDato: "2026-02-31" }).reserve);
+    expect(a.udtraek).toMatchObject({ rekvDato: null });
   });
 
   it.each([
@@ -148,17 +151,28 @@ describe("Claude-reserven", () => {
     ["ødelagt JSON", '{"rekvNr": "5', {}, "ikke et brugbart svar"],
   ])("går til manuel behandling, når Claude er %s", async (_navn, svar, valg, aarsag) => {
     const { reserve, log } = opsaet(svar, valg);
-    const a = await afgoer(barfoed(), tenant, reserve);
-    expect(a).toMatchObject({ vej: "manuel", spurgtClaude: true, aarsager: [expect.stringContaining("ingen faste regler"), expect.stringContaining(aarsag)] });
+    const a = await afgoer(barfoed(), reserve);
+    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: [expect.stringContaining("ingen faste regler"), expect.stringContaining(aarsag)] });
     expect(log[0]!.fejl).toBeTruthy();
     expect(JSON.stringify([a, log])).not.toContain("hemmeligt");
   });
 
   it("sender ikke en filtype, Claude ikke kan læse", async () => {
     const { reserve, kald } = opsaet();
-    const a = await afgoer(barfoed({ filer: [{ ...billede, contentType: "image/heic" }] }), tenant, reserve);
-    expect(a.vej).toBe("manuel");
+    const a = await afgoer(barfoed({ filer: [{ ...billede, contentType: "image/heic" }] }), reserve);
+    expect(a).toMatchObject({ aarsager: [expect.anything(), "Claude kan ikke læse filtypen image/heic"] });
     expect(kald).toHaveLength(0);
+  });
+
+  it("er enig med søgeordene, eller et menneske afgør det", () => {
+    const input = barfoed().input;
+    input.subject = "Testgade 4";
+    const vej = (opgave: string, erRensesag: boolean | null) => afgoerMail(input, tenant, { ...SVAR, opgave, erRensesag }).vej;
+    expect(vej("Vandet står i kælderen", true)).toBe("claude");
+    expect(vej("Vandet står i kælderen", null)).toBe("manuel");
+    expect(vej("Vandet står i kælderen", false)).toBe("ikke_rens");
+    expect(vej("Stoppet toilet", false)).toBe("manuel");
+    expect(vej("Sprunget vandrør", true)).toBe("manuel");
   });
 
   it("er slået fra uden nøgle eller i kundeopsætningen", () => {
@@ -168,11 +182,80 @@ describe("Claude-reserven", () => {
   });
 });
 
+describe("ukendt afsender", () => {
+  const ukendt = (over: Partial<MailInput> = {}): MailInput => ({ from: "Kontor <kontor@nyboligforening.dk>", subject: "Stoppet afløb", body: "Testgade 4, 5800 Nyborg. Tlf. 20000003", attachments: [], ...over });
+  const svar = { ...SVAR, rekvNr: null, kundeNavn: "Ny Boligforening" };
+
+  it("spørger Claude og beder om at få kunden godkendt", () => {
+    expect(afgoerMail(ukendt(), tenant, null).vej).toBe("spoerg_claude");
+    const a = afgoerMail(ukendt(), tenant, svar);
+    expect(a).toMatchObject({ vej: "ny_kunde", kundeNavn: "Ny Boligforening", udtraek: { kundeNoegle: null, adresse: { gade: "Testgade" } } });
+    if (a.vej !== "ny_kunde") return;
+    const m = manuelMail({ mail: { input: ukendt(), filer: [], udeladt: [], modtaget: "2026-12-22T09:00:00Z" }, afgoerelse: a, til: ["daniel@hdjke.dk"] }, tenant);
+    expect(m.emne).toBe("Ny kunde skal godkendes: Stoppet afløb");
+    expect(m.tekst).toContain("Kunde ifølge rekvisitionen: Ny Boligforening");
+    expect(m.tekst).not.toContain("Det kan være");
+  });
+
+  it("peger på en kendt kunde med en ny afsender", () => {
+    const a = afgoerMail(ukendt(), tenant, { ...svar, kundeNavn: "Sydfyns Almene Boliger" });
+    if (a.vej !== "ny_kunde") throw new Error(a.vej);
+    const m = manuelMail({ mail: { input: ukendt(), filer: [], udeladt: [], modtaget: "2026-12-22T09:00:00Z" }, afgoerelse: a, til: ["daniel@hdjke.dk"] }, tenant);
+    expect(m.tekst).toContain("Det kan være Sydfyns Almene Boliger");
+  });
+
+  it("opretter sagen, når kunden er kommet på listen", () => {
+    const ny = { ...tenant.kunder[0]!, noegle: "ny", navn: "Ny Boligforening", afsendere: ["@nyboligforening.dk"], format: null, rekvMoenster: "^\\d{4}$" };
+    const a = afgoerMail(ukendt({ subject: "Rekv. 4711 stoppet afløb" }), { ...tenant, kunder: [...tenant.kunder, ny] }, { ...svar, rekvNr: "4711" });
+    expect(a).toMatchObject({ vej: "claude", udtraek: { kundeNoegle: "ny" } });
+  });
+
+  it.each([
+    ["reklame", { antalSager: 0, erRensesag: false }, "ikke_rens"],
+    ["andet arbejde", { opgave: "Nye fliser på terrassen", erRensesag: false }, "ikke_rens"],
+    ["manglende adresse", { adresse: null }, "manuel"],
+    ["et rekv.nr., der ikke står i mailen", { rekvNr: "4711" }, "manuel"],
+    ["tvivl", { tvivl: ["Husnummeret er utydeligt"] }, "manuel"],
+  ])("%s", (navn, over, vej) => {
+    const input = navn === "andet arbejde" ? ukendt({ subject: "Opgave" }) : ukendt();
+    expect(afgoerMail(input, tenant, { ...svar, ...over }).vej).toBe(vej);
+  });
+});
+
+describe("indsæt i Claude", () => {
+  const json = JSON.stringify(SVAR, null, 2);
+
+  it("mailen har instruks, skema, mailens tekst og filerne, og svaret går til den fælles postkasse", () => {
+    const m = indsaetMail(barfoed(), "0123abcd", "daniel@hdjke.dk", "spuling@hdjke.dk");
+    expect(m).toMatchObject({ til: ["daniel@hdjke.dk"], svarTil: "spuling@hdjke.dk", filer: [billede] });
+    for (const felt of Object.keys(ClaudeSvar.shape)) expect(m.tekst).toContain(`"${felt}":`);
+    expect(m.tekst).toContain("Rekvisition nr. 53692 JLH");
+    expect(svarRef(`SV: TEST: ${m.emne}`)).toBe("0123abcd");
+    expect(svarRef("Rek. 140095")).toBeNull();
+    // Spørgsmålet, som står citeret under svaret, må aldrig selv kunne læses som et svar.
+    expect(laesIndsatSvar(m.tekst)).toBeNull();
+  });
+
+  it.each([
+    ["rent", json],
+    ["kodeblok og citat", `Her er det:\n\`\`\`json\n${json}\n\`\`\`\n\nFra: Daniel\n> {"rekvNr": tekst eller null}`],
+    ["delte linjer", json.replace("Stoppet køkkenvask", "Stoppet\r\nkøkkenvask")],
+    ["krøllede anførselstegn", json.replace(/"([^"]*)"/g, "“$1”")],
+  ])("læser svaret: %s", (_navn, tekst) => {
+    expect(laesIndsatSvar(tekst)).toEqual(SVAR);
+  });
+
+  it("afviser et svar, der mangler felter eller er skåret over", () => {
+    expect(laesIndsatSvar('{"rekvNr": "53692"}')).toBeNull();
+    expect(laesIndsatSvar(json.slice(0, -5))).toBeNull();
+  });
+});
+
 describe("mail om manuel behandling", () => {
   const sag = (body: string, filer = [pdf]) => ({
     mail: { input: { from: "x@example.com", subject: "Hjælp", body, attachments: [] }, filer, udeladt: ["mail.eml"], modtaget: "2026-12-22T09:00:00Z" },
     afgoerelse: { vej: "manuel" as const, aarsager: ["Kan ikke se, hvem kunden er"], udtraek: null },
-    til: "daniel@hdjke.dk",
+    til: ["daniel@hdjke.dk"],
   });
 
   it("har årsagen i klart sprog og rekvisitionen vedhæftet", () => {
@@ -202,7 +285,8 @@ it("gemmer eksemplet i mappen, også når filnavnet peger ud af den", async () =
   const mappe = await mkdtemp(join(tmpdir(), "eks-"));
   try {
     const mail = barfoed({ filer: [{ ...billede, navn: "../../ond.png" }] });
-    const a = await afgoer(mail, tenant, null);
+    const a = afgoerMail(mail.input, tenant, { ...SVAR, tvivl: ["x"] });
+    if (a.vej === "spoerg_claude") throw new Error(a.vej);
     const sti = await gemEksempel(mappe, mail, a);
     expect((await readdir(sti)).sort()).toEqual(["1-.._.._ond.png", "mail.json", "resultat.json"]);
     expect(JSON.parse(await readFile(join(sti, "mail.json"), "utf8"))).toEqual(mail.input);
