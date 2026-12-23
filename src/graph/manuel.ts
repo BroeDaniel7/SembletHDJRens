@@ -1,6 +1,7 @@
 import type { TilMenneske } from "../mail/afgoer.js";
 import type { TenantConfig } from "../tenant.js";
 import { oprindeligAfsender } from "../mail/kunde.js";
+import { udenKodeord } from "../mail/text.js";
 import { helAdresse } from "../minuba/adresse.js";
 import type { HentetMail } from "./postkasse.js";
 import type { NyMail } from "./send.js";
@@ -17,10 +18,7 @@ const MAKS_TEKST = 5_000;
 
 /** Mailteksten til en sag uden filer, hvor rekvisitionen er selve teksten. Linjer med kodeord gentages aldrig. */
 function uddrag(body: string): string {
-  const tekst = body
-    .split("\n")
-    .map((l) => (/kodeord|adgangskode|password|passwd/i.test(l) ? "[linje med kodeord er fjernet]" : l))
-    .join("\n")
+  const tekst = udenKodeord(body)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return tekst.length > MAKS_TEKST ? `${tekst.slice(0, MAKS_TEKST)} …` : tekst;
@@ -53,11 +51,11 @@ export function manuelMail({ mail, afgoerelse: a, til }: ManuelSag, tenant: Tena
         ? ["Kunder i Minuba, det kan være:", ...a.kandidater.map((k) => `- ${k}`)]
         : ["Der er ingen kunde med det navn i Minuba."]
       : []),
-    ...(forslag ? [`Det kan være ${forslag}, som er på kundelisten i forvejen, bare med en ny afsender.`] : []),
+    ...(forslag ? [`Det kan være ${forslag}, som er på kundelisten i forvejen.`] : []),
     "",
     "Det skal du gøre:",
     "- Er kunden ny, så opret den i Minuba med samme navn som på rekvisitionen. Appen finder den selv.",
-    "- Er det en af kunderne ovenfor, så få afsenderen tilføjet på appens kundeliste.",
+    "- Er det en af kunderne ovenfor, så få den tilføjet på appens kundeliste.",
     "Derefter opretter appen selv sagen, hvis mailen stadig ligger i indbakken og er under 30 dage gammel.",
   ];
   const laest = u

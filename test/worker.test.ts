@@ -202,7 +202,7 @@ describe("en kunde, som kun Minuba kender", () => {
     await koer({ ...k, reserve: medSvar() });
     expect(m.ordrer).toHaveLength(1);
     expect(m.ordrer[0]).toMatchObject({ clientId: "K-NY BOLIGFORENING A/S", reqno: "4711", state: "ORDER_DRAFT" });
-    expect(m.ordrer[0]!.description).toContain("Kunden er fundet i Minuba på navnet: NY BOLIGFORENING A/S");
+    expect(m.ordrer[0]!.description).toContain("fundet i Minuba på navnet: NY BOLIGFORENING A/S");
     expect(sendt().map((x) => x.subject)).toEqual([expect.stringMatching(/^Ny rensesag/)]);
     expect(await raekke()).toMatchObject({ status: "faerdig", vej: "claude", kunde: "minuba:900" });
   });
@@ -268,6 +268,15 @@ describe("en kunde, som kun Minuba kender", () => {
   });
 });
 
+it("en privatperson findes på navn og adresse, uanset hvilken mailadresse der er brugt", async () => {
+  const { g, m, k } = opsaet();
+  m.kunder = [{ id: "K1", name: "Test Testesen", clientNumber: "900", lastUsedContactAddressId: "A1", deleted: false }];
+  m.adresser = [{ id: "A1", streetAddress: "Testgade 4", postCode: "5800" }];
+  g.mails = [{ ...ukendtMail(), from: { emailAddress: { address: "helt.andet@gmail.com" } } }];
+  await koer({ ...k, reserve: { spoerg: async () => ({ status: "svar", svar: { ...SVAR, kundeNavn: "Test Testesen" } }) } });
+  expect(m.ordrer.map((o) => o.clientId)).toEqual(["K1"]);
+});
+
 it("en testafsender uden for egne domæner kan videresende, også i flere led", async () => {
   const { g, m, k, log } = opsaet("test");
   const kaede = "From: Test <test@gmail.com>\nFrom: Jesper <jesper@hdjke.dk>\nFra: JH <jh@abodense.dk>\nEmne: x";
@@ -277,6 +286,14 @@ it("en testafsender uden for egne domæner kan videresende, også i flere led", 
   expect(log).toEqual([expect.objectContaining({ handling: "sprunget_over", antal: 1 })]);
   await koer({ ...k, tenant: { ...grund, testAfsendere: ["test@gmail.com"], videresendere: ["test@gmail.com"] } });
   expect(m.ordrer).toHaveLength(1);
+});
+
+it("gemmer mailteksten på sagen, når rekvisitionen ikke er en fil", async () => {
+  const { g, m, k } = opsaet();
+  const sab = JSON.parse(readFileSync("fixtures/mail/sab-R115260066.json", "utf8"));
+  g.mails = [mail({ subject: sab.subject, from: { emailAddress: { address: "noreply@sab.dk" } }, body: { content: sab.body } })];
+  await koer(k);
+  expect(m.filer.map((f) => f.name)).toEqual(["rekvisition.txt"]);
 });
 
 describe("fejl og afbrydelser", () => {

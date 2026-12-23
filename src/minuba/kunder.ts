@@ -1,5 +1,9 @@
+import type { ClaudeSvar } from "../claude/svar.js";
+import type { Adresse } from "../mail/types.js";
 import { mailAdresse } from "../mail/text.js";
 import type { Kunde, TenantConfig } from "../tenant.js";
+import { adresseNoegle, gadelinje } from "./adresse.js";
+import { sammeSted } from "./dublet.js";
 import type { MinubaKlient } from "./klient.js";
 import { MinubaAdresse, MinubaKunde, sammeId } from "./typer.js";
 
@@ -28,12 +32,19 @@ const erOrganisation = (navn: string) => ORGANISATION.test(navn) || ord(navn).so
 /** Alle kunder. GET Client ignorerer filtre på navn og mail (testet 23. december 2026), så listen hentes og gennemsøges her. */
 export const hentKunder = (klient: MinubaKlient): Promise<MinubaKunde[]> => klient.hentAlle("Client", "clients", MinubaKunde);
 
+/** Navnet at søge på. Skal fakturaen stiles til en anden end den, der har bestilt, er det fakturamodtageren. */
+export function soegenavn({ fakturaTil, kundeNavn }: Pick<ClaudeSvar, "fakturaTil" | "kundeNavn">): string | null {
+  if (!fakturaTil || !kundeNavn) return kundeNavn ?? fakturaTil;
+  const [f, k] = [normNavn(fakturaTil), normNavn(kundeNavn)];
+  return f.includes(k) || k.includes(f) ? kundeNavn : fakturaTil;
+}
+
 /**
- * Finder en kunde, der ikke er på appens kundeliste, ud fra navnet på rekvisitionen.
+ * Finder en kunde, som koden ikke kunne genkende, ud fra navnet på rekvisitionen.
  * Kun ét entydigt match bruges. Et personnavn fra en privat mailadresse er ikke nok, for to personer kan hedde det samme:
- * der skal kundens mailadresse i Minuba også passe.
+ * der skal kundens mailadresse eller adresse i Minuba også passe.
  */
-export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle: MinubaKunde[], navn: string, afsender: string): Promise<KundeOpslag> {
+export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle: MinubaKunde[], navn: string, afsender: string, sted: Adresse | null): Promise<KundeOpslag> {
   const n = normNavn(navn);
   if (n.length < 3) return { status: "usikker", kandidater: [] };
   const kunder = alle.filter((k) => !k.deleted);
@@ -45,6 +56,7 @@ export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle
 
   const fra = mailAdresse(afsender);
   const privat = PRIVATE_DOMAENER.has(domaene(fra));
+  const stedNoegle = sted && adresseNoegle(gadelinje(sted), sted.postnr);
   let valgt = ens.length === 1 && (!privat || erOrganisation(ens[0]!.name ?? "")) ? ens[0]! : null;
   if (!valgt && ens.length && ens.length <= 10) {
     const passer: MinubaKunde[] = [];
@@ -52,7 +64,8 @@ export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle
       if (!k.lastUsedContactAddressId) continue;
       const [a] = await klient.hentAlle("Address", "addresses", MinubaAdresse, { id: k.lastUsedContactAddressId });
       const mail = a?.email ? mailAdresse(a.email) : "";
-      if (mail && (mail === fra || (!privat && domaene(mail) === domaene(fra)))) passer.push(k);
+      const boer = a && sammeSted(stedNoegle, adresseNoegle([a.streetAddress, a.streetAddress2].filter(Boolean).join(" "), a.postCode ?? ""));
+      if (boer || (mail && (mail === fra || (!privat && domaene(mail) === domaene(fra))))) passer.push(k);
     }
     if (passer.length === 1) valgt = passer[0]!;
   }
@@ -65,6 +78,7 @@ export async function findKunde(klient: MinubaKlient, tenant: TenantConfig, alle
         minubaId: valgt.id,
         kontaktAdresseId: valgt.lastUsedContactAddressId,
         afsendere: [],
+        kendetegn: [],
         format: null,
         rekvMoenster: "",
       },

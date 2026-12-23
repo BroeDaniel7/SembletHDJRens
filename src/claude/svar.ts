@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { kundeFraAfsender, kundeFraFakturaTil, oprindeligAfsender } from "../mail/kunde.js";
+import { kundeFraFakturaTil, kundeFraIndhold, navnPasser } from "../mail/kunde.js";
 import { digits } from "../mail/text.js";
 import { Udtraek, type MailInput } from "../mail/types.js";
 import type { TenantConfig } from "../tenant.js";
@@ -65,16 +65,18 @@ export interface TolketSvar {
 
 /**
  * Gør svaret til et udtræk som det, reglerne giver. Det, der ikke har det rigtige format, bliver tomt og fanges af kontrollerne.
- * Kunden afgøres af koden ud fra afsenderen, aldrig af Claude.
+ * Kunden findes af koden ud fra kendetegn i rekvisitionen. Siger kun mailteksten eller afsenderen noget, skal navnet, Claude har læst, passe.
+ * Ellers er kunden ukendt her og slås op på navnet i Minuba.
  */
 export function tolkSvar(s: ClaudeSvar, mail: MailInput, tenant: TenantConfig): TolketSvar {
-  const kunde = kundeFraAfsender(oprindeligAfsender(mail, tenant), tenant);
-  const viaFaktura = kunde?.format === "AB" ? kundeFraFakturaTil(s.fakturaTil, tenant) : null;
+  const fund = kundeFraIndhold(mail, tenant);
+  const sikker = fund && (fund.kilde === "fil" || !s.kundeNavn || navnPasser(s.kundeNavn, fund.kunde)) ? fund.kunde : null;
+  const kunde = sikker?.format === "AB" && s.fakturaTil ? kundeFraFakturaTil(s.fakturaTil, tenant) : sikker;
   const a = s.adresse;
   const adresseOk = a && a.gade.trim() && /^\d+\s*[a-zæøå]?$/i.test(a.nr.trim()) && /^\d{4}$/.test(a.postnr.trim()) && a.by.trim();
   const udtraek: Udtraek = {
     format: "CLAUDE",
-    kundeNoegle: (viaFaktura ?? kunde)?.noegle ?? null,
+    kundeNoegle: kunde?.noegle ?? null,
     rekvNr: tekstEllerNull(s.rekvNr),
     rekvDato: erDato(s.rekvDato) ? s.rekvDato : null,
     opgave: tekstEllerNull(s.opgave),

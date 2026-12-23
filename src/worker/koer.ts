@@ -7,8 +7,9 @@ import type { HentValg } from "../graph/postkasse.js";
 import { afgoer, type Afgoerelse, type TilMenneske } from "../mail/afgoer.js";
 import { gemEksempel } from "../mail/eksempel.js";
 import { oprindeligAfsender } from "../mail/kunde.js";
-import { mailAdresse } from "../mail/text.js";
-import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, MinubaFejl, opretSag, type MinubaKlient, type SagResultat } from "../minuba/index.js";
+import { mailAdresse, udenKodeord } from "../mail/text.js";
+import type { Fil } from "../fil.js";
+import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, MinubaFejl, opretSag, soegenavn, type MinubaKlient, type SagResultat } from "../minuba/index.js";
 import { LoginFejl } from "../oauth.js";
 import type { TenantConfig } from "../tenant.js";
 import type { Aendring, Lager, MailRaekke } from "./lager.js";
@@ -47,6 +48,15 @@ const besked = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Årsagen uden citater fra mailen, for de kan være lejerdata. */
 export const tilLog = (aarsager: readonly string[]): string =>
   aarsager.map((a) => (a.startsWith(TVIVL) ? "Claude er i tvivl" : a.replace(/"[^"]*"/g, '"…"').replace(/[\w.+-]+@/g, "…@"))).join("; ");
+
+/** Er rekvisitionen selve mailen (fx SAB), gemmes teksten på sagen som dokumentation. */
+function rekvisition(m: HentetMail): Fil[] {
+  if (m.filer.length) return m.filer;
+  const { from, subject, body } = m.input;
+  // BOM, så Windows viser æ, ø og å rigtigt.
+  const tekst = `\uFEFFFra: ${from}\r\nEmne: ${subject}\r\nModtaget: ${m.modtaget}\r\n\r\n${udenKodeord(body).replace(/\r?\n/g, "\r\n")}`;
+  return [{ navn: "rekvisition.txt", contentType: "text/plain", indhold: new TextEncoder().encode(tekst) }];
+}
 
 class Dispatcher {
   private fejl = 0;
@@ -171,11 +181,12 @@ class Dispatcher {
     }
     // Kan ikke ske: med et svar fra Claude er der altid en afgørelse.
     if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
-    if (a.vej === "ny_kunde" && a.kundeNavn) {
+    const navn = a.vej === "ny_kunde" && svar ? soegenavn(svar) : null;
+    if (a.vej === "ny_kunde" && navn) {
       this.kunder ??= hentKunder(this.k.minuba);
-      const o = await findKunde(this.k.minuba, tenant, await this.kunder, a.kundeNavn, oprindeligAfsender(m.input, tenant));
+      const o = await findKunde(this.k.minuba, tenant, await this.kunder, navn, oprindeligAfsender(m.input, tenant), a.udtraek?.adresse ?? null);
       if (o.status === "fundet") a = afgoer(m.input, tenant, svar, o.kunde);
-      else a = { ...a, kandidater: o.kandidater };
+      else a = { ...a, kundeNavn: navn, kandidater: o.kandidater };
       if (a.vej === "spoerg_claude") throw new Error("Mailen blev ikke afgjort");
     }
     // Kundelisten i Minuba kan være ændret, efter at kladden blev oprettet. Så må sagen ikke meldes som ny.
@@ -247,7 +258,7 @@ class Dispatcher {
   private async opretIMinuba(m: HentetMail, r: MailRaekke, a: Extract<Afgoerelse, { vej: "regel" | "claude" }>): Promise<SagResultat> {
     const { tenant, lager, minuba } = this.k;
     const id = m.internetMessageId;
-    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: m.filer, kunde: a.fundetKunde };
+    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: rekvisition(m), kunde: a.fundetKunde };
     if (r.ordre_id) return faerdiggoerSag(minuba, tenant, input, r.ordre_id);
 
     const maaskeOprettet = r.opretter_siden !== null;

@@ -98,7 +98,7 @@ describe("regler først", () => {
     const input = fixture("ab-140095");
     input.attachments.push({ ...input.attachments[0]!, filename: "nr2.pdf" });
     const a = await afgoer({ internetMessageId: "<1>", input, filer: [pdf, pdf] }, null);
-    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: ["Mailen fra ARBEJDERNES BOLIGFORENING har 2 PDF'er"] });
+    expect(a).toMatchObject({ vej: "spoerg_claude", aarsager: ["Mailen har 2 PDF'er"] });
   });
 });
 
@@ -118,8 +118,8 @@ describe("Claude-reserven", () => {
 
   it.each([
     ["forkert rekv.nr.", { rekvNr: "99999" }, "ligner ikke"],
-    ["et nummer, der ikke står i mailen", { rekvNr: "53693" }, "eller i mailteksten"],
-    ["en del af et længere nummer", { rekvNr: "15369" }, "eller i mailteksten"],
+    ["et nummer, der ikke står i mailen", { rekvNr: "53693" }, "kan ikke genfindes"],
+    ["en del af et længere nummer", { rekvNr: "15369" }, "kan ikke genfindes"],
     ["manglende adresse", { adresse: null }, "Arbejdsadressen mangler"],
     ["ugyldigt postnummer", { adresse: { ...SVAR.adresse, postnr: "58" } }, "Arbejdsadressen mangler"],
     ["tvivl", { tvivl: ["Husnummeret er utydeligt"] }, "Husnummeret er utydeligt"],
@@ -179,6 +179,22 @@ describe("Claude-reserven", () => {
     expect(claudeFraMiljoe({}, tenant)).toBeNull();
     expect(claudeFraMiljoe({ ANTHROPIC_API_KEY: "x" }, { ...tenant, claudeReserve: false })).toBeNull();
     expect(claudeFraMiljoe({ ANTHROPIC_API_KEY: "x" }, tenant)).toBeInstanceOf(ClaudeReserve);
+  });
+});
+
+describe("Claude og kunden", () => {
+  const input = (over: Partial<MailInput>): MailInput => ({ from: "x@gmail.com", subject: "Stoppet afløb", body: "Testgade 4, 1. tv, 5800 Nyborg. Tlf. 20000003. Rekv. 53692", attachments: [], ...over });
+  const kunde = (over: Partial<MailInput>, kundeNavn: string | null) => afgoerMail(input(over), tenant, { ...SVAR, kundeNavn }).udtraek?.kundeNoegle;
+
+  it("en kendt afsender bestemmer ikke kunden, når rekvisitionen har et andet navn", () => {
+    expect(kunde({ from: "vv@barfoedgroup.dk" }, "Ny Boligforening")).toBeNull();
+    expect(kunde({ from: "vv@barfoedgroup.dk" }, "Barfoed Group")).toBe("barfoed");
+    expect(kunde({ from: "vv@barfoedgroup.dk" }, null)).toBe("barfoed");
+  });
+
+  it("filen vinder over mailteksten", () => {
+    const fil = { filename: "r.pdf", contentType: "application/pdf", text: "Rekvisition fra Barfoed Group" };
+    expect(kunde({ body: "Hilsen Per, per@fabbo.dk", attachments: [fil] }, "Per")).toBe("barfoed");
   });
 });
 

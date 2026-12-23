@@ -1,32 +1,37 @@
 import type { TenantConfig } from "../tenant.js";
 import type { MailInput, Udtraek } from "./types.js";
-import { kundeFraAfsender, kundeFraFakturaTil, oprindeligAfsender } from "./kunde.js";
+import { kundeFraFakturaTil, kundeFraIndhold } from "./kunde.js";
 import { laesAB } from "./rules/ab.js";
 import { laesFAB } from "./rules/fab.js";
 import { laesSAB } from "./rules/sab.js";
 
-export type LaesResultat =
-  | { status: "laest"; udtraek: Udtraek; afsender: string }
-  | { status: "ingen_regel"; afsender: string; aarsag: string };
+export type LaesResultat = { status: "laest"; udtraek: Udtraek } | { status: "ingen_regel"; aarsag: string };
+
+/** Formatet ses på selve rekvisitionen. */
+const erAB = (t: string) => t.includes("Faktura skal stiles:") && t.includes("Adresse for arbejdets") && t.includes("Arbejde der ønskes udført");
+const erFAB = (t: string) => /Rekvisition\s+\S\s+Drift\s+\S\s+Nr\. \d/.test(t) && t.includes("Til udførelse/levering:") && t.includes("Leveringsadresse:");
+const erSAB = (t: string) => /Ordrenr R\d/.test(t) && t.includes("Ordrelinje 1 :");
 
 /** Lag 1: faste regler pr. format. Kender reglerne ikke formatet, går mailen videre (Claude-reserve eller manuel behandling). */
 export function laesMedRegler(mail: MailInput, tenant: TenantConfig): LaesResultat {
-  const afsender = oprindeligAfsender(mail, tenant);
-  const kunde = kundeFraAfsender(afsender, tenant);
-  if (!kunde) return { status: "ingen_regel", afsender, aarsag: `Kan ikke se, hvem kunden er: afsenderen (${afsender}) er ikke på kundelisten` };
-  if (!kunde.format) return { status: "ingen_regel", afsender, aarsag: `Der er endnu ingen faste regler for ${kunde.navn}` };
-
+  const ingen = (aarsag: string): LaesResultat => ({ status: "ingen_regel", aarsag });
+  const fund = kundeFraIndhold(mail, tenant);
   const pdfer = mail.attachments.filter((a) => a.contentType === "application/pdf");
+  const kendte = pdfer.filter((a) => a.text && (erAB(a.text) || erFAB(a.text)));
+  const sab = erSAB(mail.body);
+  if (!kendte.length && !sab) {
+    if (!fund) return ingen("Kan ikke se, hvem kunden er, ud fra rekvisitionen eller afsenderen");
+    if (!fund.kunde.format) return ingen(`Der er endnu ingen faste regler for ${fund.kunde.navn}`);
+    return ingen(`Mailen ligner ikke de rekvisitioner, appen kender fra ${fund.kunde.navn}`);
+  }
   // Flere PDF'er kan være flere sager. Reglerne læser kun én, så den anden ville blive glemt.
-  if (kunde.format !== "SAB" && pdfer.length > 1) return { status: "ingen_regel", afsender, aarsag: `Mailen fra ${kunde.navn} har ${pdfer.length} PDF'er` };
-  const pdfTekst = pdfer[0]?.text;
-  let u: Udtraek;
-  if (kunde.format === "SAB") u = laesSAB(mail.body);
-  else if (!pdfTekst) return { status: "ingen_regel", afsender, aarsag: `Mailen fra ${kunde.navn} har ingen rekvisition som PDF med tekst` };
-  else if (kunde.format === "AB") u = laesAB(pdfTekst);
-  else u = laesFAB(pdfTekst);
+  if (kendte.length && pdfer.length > 1) return ingen(`Mailen har ${pdfer.length} PDF'er`);
+  if (kendte.length && sab) return ingen("Mailen har to forskellige rekvisitioner");
 
-  const viaFaktura = kunde.format === "AB" ? kundeFraFakturaTil(u.fakturaTil, tenant) : null;
-  u.kundeNoegle = (viaFaktura ?? kunde).noegle;
-  return { status: "laest", udtraek: u, afsender };
+  const tekst = kendte[0]?.text;
+  const u = !tekst ? laesSAB(mail.body) : erAB(tekst) ? laesAB(tekst) : laesFAB(tekst);
+  const kunde = u.format === "AB" ? kundeFraFakturaTil(u.fakturaTil, tenant) : (fund?.kunde ?? null);
+  if (kunde && kunde.format !== u.format) return ingen(`Der er endnu ingen faste regler for ${kunde.navn}`);
+  u.kundeNoegle = kunde?.noegle ?? null;
+  return { status: "laest", udtraek: u };
 }

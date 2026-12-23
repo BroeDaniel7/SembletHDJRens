@@ -11,6 +11,8 @@
       "minubaId": "3929585f-7843-4a87-b195-842a47d81710",
       "kontaktAdresseId": "3CF6F6E4-A2FC-4B12-842D-ABD6E9E1D951",
       "afsendere": ["@abodense.dk"],
+      "kendetegn": ["Arbejdernes Boligforening", "abodense.dk"],
+      "fakturaTilIndeholder": "ARBEJDERNES BOLIGF",
       "format": "AB",
       "rekvMoenster": "^1[34]\\d{4}$"
     },
@@ -20,6 +22,7 @@
       "minubaId": "ff2d0db7-1c4c-46dd-bd5f-3377e661ad87",
       "kontaktAdresseId": "3EFC2822-2DAC-47A5-A877-3518EA34C990",
       "afsendere": [],
+      "kendetegn": ["Hedelundparken"],
       "fakturaTilIndeholder": "HEDELUND",
       "format": "AB",
       "rekvMoenster": "^1[34]\\d{4}$"
@@ -30,6 +33,7 @@
       "minubaId": "02a35863-1b44-43c3-8ec0-9cc1f8cdee8d",
       "kontaktAdresseId": "44B9BB2C-0719-4CD8-A63E-C078BC9AD93A",
       "afsendere": ["@fabbo.dk"],
+      "kendetegn": ["Fyns Almennyttige Boligselskab", "Fyns Almennyttig Boligselskab", "fabbo.dk"],
       "format": "FAB",
       "rekvMoenster": "^8[78]\\d{4}$"
     },
@@ -39,6 +43,7 @@
       "minubaId": "f2a5f6da-020b-4b9f-90ea-4f35dba86283",
       "kontaktAdresseId": "53C7C127-3F98-4351-9333-9A742A5E42F4",
       "afsendere": ["noreply@sab.dk"],
+      "kendetegn": ["Sydfyns Almene Boliger", "sab.dk"],
       "format": "SAB",
       "rekvMoenster": "^R\\d{9}$"
     },
@@ -48,6 +53,7 @@
       "minubaId": "a5563bbf-a02d-4d98-a2b8-e21212aa441c",
       "kontaktAdresseId": "9F01C9BE-D1FB-4DD3-87DB-DF8955979B88",
       "afsendere": ["@barfoedgroup.dk"],
+      "kendetegn": ["Barfoed Group", "barfoedgroup.dk"],
       "format": null,
       "rekvMoenster": "^[15]\\d{4}$"
     },
@@ -57,6 +63,7 @@
       "minubaId": "edd68980-3672-465d-af09-69161c892a48",
       "kontaktAdresseId": "9DAFACCF-C6AC-4899-B0FD-493130CD44E9",
       "afsendere": [],
+      "kendetegn": ["BOSERA"],
       "format": null,
       "rekvMoenster": "^10\\d{4}$"
     },
@@ -66,6 +73,7 @@
       "minubaId": "b90e6077-92b4-4e65-a4e9-e513ebbabb89",
       "kontaktAdresseId": "EC41D18D-27C9-49AE-9833-7D95DD9E666E",
       "afsendere": [],
+      "kendetegn": ["Odense Boligselskab"],
       "format": null,
       "rekvMoenster": "^R\\d{10}$"
     }

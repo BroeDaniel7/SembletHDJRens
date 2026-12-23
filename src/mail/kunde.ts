@@ -17,12 +17,46 @@ export function oprindeligAfsender(mail: MailInput, tenant: TenantConfig): strin
   return fra;
 }
 
-/** Kunden ud fra afsenderen og den faste kundeliste. Kunder uden for listen findes med findKunde i Minuba. */
+/** Hører afsenderen til kunden? Afgør aldrig kunden alene, når rekvisitionen siger noget andet. */
 export function kundeFraAfsender(afsender: string, tenant: TenantConfig): Kunde | null {
   const a = afsender.toLowerCase();
   return (
     tenant.kunder.find((k) => k.afsendere.some((s) => (s.startsWith("@") ? a.endsWith(s.toLowerCase()) : a === s.toLowerCase()))) ?? null
   );
+}
+
+const harKendetegn = (tekst: string, k: Kunde): boolean => {
+  const t = tekst.toLowerCase().replace(/\s+/g, " ");
+  return k.kendetegn.some((x) => new RegExp(`(?<![a-zæøå0-9])${x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-zæøå0-9])`).test(t));
+};
+
+export interface KundeFund {
+  kunde: Kunde;
+  kilde: "fil" | "tekst" | "afsender";
+}
+
+/**
+ * Hvem er kunden? Rekvisitionen afgør det, for kundens folk kan sende fra en hvilken som helst adresse (Daniel, 23. december 2026).
+ * Først vedhæftningerne, så emne og mailtekst, og kun når de intet viser, afsenderen. Peger et trin på flere kunder, er svaret ukendt.
+ */
+export function kundeFraIndhold(mail: MailInput, tenant: TenantConfig): KundeFund | null {
+  const kilder = [
+    ["fil", mail.attachments.map((a) => a.text ?? "").join("\n")],
+    ["tekst", `${mail.subject}\n${mail.body}`],
+  ] as const;
+  for (const [kilde, tekst] of kilder) {
+    const fundet = tenant.kunder.filter((k) => harKendetegn(tekst, k));
+    if (fundet.length) return fundet.length === 1 ? { kunde: fundet[0]!, kilde } : null;
+  }
+  const kunde = kundeFraAfsender(oprindeligAfsender(mail, tenant), tenant);
+  return kunde && { kunde, kilde: "afsender" };
+}
+
+/** Kan navnet, som Claude har læst, være kunden? */
+export function navnPasser(navn: string, kunde: Kunde): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-zæøå0-9]/g, "");
+  const [n, k] = [norm(navn), norm(kunde.navn)];
+  return n === kunde.noegle || harKendetegn(navn, kunde) || (n.length >= 5 && (k.includes(n) || n.includes(k)));
 }
 
 /** Ved AB vinder "Faktura skal stiles" over brevhovedet: AB administrerer andre foreninger. */

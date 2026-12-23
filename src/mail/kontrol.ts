@@ -1,6 +1,5 @@
 import type { Kunde, TenantConfig } from "../tenant.js";
 import type { MailInput, Udtraek } from "./types.js";
-import { digits } from "./text.js";
 import { erAkut, erOpfoelgning, erRens, foreslaaOrdretype } from "./vurder.js";
 import { kundeFraAfsender, oprindeligAfsender } from "./kunde.js";
 
@@ -20,13 +19,24 @@ export interface KontrolResultat {
   opfoelgning: boolean;
 }
 
+const staarI = (tekst: string, rekv: string) => new RegExp(`(?<![\\dA-Za-z])${rekv.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`).test(tekst);
+
+/** Er mailen sendt fra en adresse, kunden ikke plejer at bruge? Kunder med samme format, fx Hedelundparken og AB, deler afsendere. */
+function ukendtAfsender(mail: MailInput, kunde: Kunde, tenant: TenantConfig): boolean {
+  const afsender = oprindeligAfsender(mail, tenant);
+  if (tenant.egneDomaener.some((d) => afsender.endsWith(`@${d}`)) || (!kunde.afsendere.length && !kunde.format)) return false;
+  const fra = kundeFraAfsender(afsender, tenant);
+  return !(fra && (fra.noegle === kunde.noegle || (fra.format !== null && fra.format === kunde.format)));
+}
+
 /**
  * Lag 2: kontrollerne. Bruges både på reglernes og Claudes svar.
- * Krav (brief 18. december 2026): kunden kendes på afsenderen, rekv.nr. passer til kundens mønster og står ens i emne og rekvisition,
+ * Krav: kunden kendes ud fra rekvisitionen, rekv.nr. passer til kundens mønster og modsiges ikke af emnet,
  * adressen har gade, nummer og postnummer, der er en opgavetekst, og det er en rense- eller spulesag.
- * Er afsenderen ukendt, er der intet mønster at holde rekv.nr. op imod. Det må mangle, men skal kunne genfindes i mailen.
+ * En ukendt afsender stopper aldrig en sag (Daniel, 23. december 2026). Den giver kun en note.
+ * Er kunden ikke på listen, er der intet mønster at holde rekv.nr. op imod, og det må mangle.
  * `claudeRens` er Claudes svar på, om det er en rensesag. Det afgør sagen, når søgeordene ikke kan. Er de uenige, afgør et menneske den.
- * `fundet` er kunden, når afsenderen ikke er på kundelisten, men kunden er fundet i Minuba.
+ * `fundet` er kunden, når den ikke kunne ses på kundelisten, men er fundet i Minuba på navnet.
  * Mangler kun lejertelefon eller lejernavn, oprettes sagen alligevel med en note.
  */
 export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, claudeRens: boolean | null = null, fundet: Kunde | null = null): KontrolResultat {
@@ -34,32 +44,26 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, cl
   const fejl: string[] = [];
   const noter = [...u.noter];
 
-  const afsender = oprindeligAfsender(mail, tenant);
-  const kundeAfsender = kundeFraAfsender(afsender, tenant);
   const kunde = fundet ?? tenant.kunder.find((k) => k.noegle === u.kundeNoegle) ?? null;
-  const paaListen = !fundet || tenant.kunder.some((k) => k.noegle === fundet.noegle);
-  if (fundet) noter.push(`Afsenderen er ikke på appens kundeliste. Kunden er fundet i Minuba på navnet: ${fundet.navn}. Kontrollér, at det er den rigtige`);
-  else if (!kundeAfsender) kundeFejl.push(`Kan ikke se, hvem kunden er: afsenderen (${afsender}) er ikke på kundelisten`);
-  else if (!kunde) kundeFejl.push("Kan ikke se, hvem kunden er");
-  else if (kunde.noegle !== kundeAfsender.noegle && !(kundeAfsender.format === "AB" && kunde.fakturaTilIndeholder)) {
-    kundeFejl.push(`Kunden passer ikke til afsenderen: rekvisitionen peger på ${kunde.navn}, men mailen er fra ${kundeAfsender.navn}`);
-  }
+  const paaListen = tenant.kunder.some((k) => k.noegle === kunde?.noegle);
+  if (!kunde) kundeFejl.push(u.format === "AB" && u.fakturaTil ? "Fakturaen skal stiles til en kunde, der ikke er på kundelisten" : "Kan ikke se, hvem kunden er");
+  else if (fundet) noter.push(`Kunden er ${paaListen ? "" : "ikke på appens kundeliste, men "}fundet i Minuba på navnet: ${fundet.navn}. Kontrollér, at det er den rigtige`);
+  else if (ukendtAfsender(mail, kunde, tenant)) noter.push(`Mailen er sendt fra en anden adresse, end ${kunde.navn} plejer at bruge. Kunden er fundet ud fra rekvisitionen`);
 
   const rekv = u.rekvNr?.trim() ?? "";
-  if (!kundeAfsender) {
-    const kanSoeges = mail.attachments.every((a) => a.text);
-    const kilde = [mail.subject, mail.body, ...mail.attachments.map((a) => a.text ?? "")].join("\n");
-    if (!rekv && !(fundet && paaListen)) noter.push("Rekvisitionsnummeret mangler på rekvisitionen");
-    else if (!rekv) fejl.push("Rekvisitionsnummeret mangler");
-    else if (fundet && !new RegExp(fundet.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${fundet.navn}s numre`);
-    else if (kanSoeges && !kilde.includes(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} kan ikke genfindes i mailen`);
-  } else if (!rekv) fejl.push("Rekvisitionsnummeret mangler");
-  else if (kunde && !new RegExp(kunde.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${kunde.navn}s numre`);
-  else {
-    const iEmne = rekv.startsWith("R") ? mail.subject.includes(rekv) : digits(mail.subject).includes(digits(rekv));
-    // Kunder uden fast format (fx Barfoed) skriver nummeret i mailteksten og ikke altid i emnet.
-    const iTeksten = kunde?.format === null && new RegExp(`(?<![\\dA-Za-z])${rekv}(?!\\d)`).test(mail.body);
-    if (!iEmne && !iTeksten) fejl.push(`Rekvisitionsnummeret ${rekv} står ikke i emnet "${mail.subject}"${kunde?.format === null ? " eller i mailteksten" : ""}`);
+  const tekst = `${mail.subject}\n${mail.body}\n${mail.attachments.map((a) => a.text ?? "").join("\n")}`;
+  if (!rekv) {
+    if (paaListen) fejl.push("Rekvisitionsnummeret mangler");
+    else noter.push("Rekvisitionsnummeret mangler på rekvisitionen");
+  } else if (paaListen && !new RegExp(kunde!.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${kunde!.navn}s numre`);
+  else if (!staarI(tekst, rekv)) {
+    // Et billede har ingen tekst at søge i. Så er nummeret kun set af Claude.
+    if (mail.attachments.every((a) => a.text) || paaListen) fejl.push(`Rekvisitionsnummeret ${rekv} kan ikke genfindes i mailen`);
+    else noter.push(`Rekvisitionsnummeret ${rekv} er læst på et billede. Kontrollér det`);
+  } else if (paaListen && !staarI(mail.subject, rekv)) {
+    // Emnet må gerne mangle nummeret, men ikke have et andet.
+    const andet = mail.subject.match(/R?\d+/g)?.find((n) => new RegExp(kunde!.rekvMoenster).test(n));
+    if (andet) fejl.push(`Rekvisitionsnummeret er ${rekv} i rekvisitionen, men ${andet} i emnet`);
   }
 
   if (!u.adresse) fejl.push(`Arbejdsadressen mangler gade, nummer eller postnummer${u.adresseRaa ? ` (læst: "${u.adresseRaa}")` : ""}`);
@@ -80,7 +84,7 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig, cl
   return {
     sikker: kundeFejl.length === 0 && fejl.length === 0 && !ikkeRens,
     ikkeRens,
-    nyKunde: !kundeAfsender && !fundet && fejl.length === 0 && !ikkeRens,
+    nyKunde: !kunde && fejl.length === 0 && !ikkeRens,
     fejl: [...(ikkeRens ? ["Ikke en rensesag"] : []), ...kundeFejl, ...fejl],
     noter,
     ordretype: foreslaaOrdretype(helTekst, tenant),

@@ -23,7 +23,7 @@ export interface TilMenneske {
   kandidater?: string[];
 }
 
-/** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et, og `fundet` kunden fra Minuba, når afsenderen er ukendt. */
+/** Regler først, så Claude, og ellers et menneske. `svar` er Claudes svar, når der er et, og `fundet` kunden fra Minuba, når rekvisitionen ikke er fra en på listen. */
 export function afgoer(mail: MailInput, tenant: TenantConfig, svar: ClaudeSvar | null, fundet: Kunde | null = null): Afgoerelse {
   const r = laesMedRegler(mail, tenant);
   const udtraek = r.status === "laest" ? r.udtraek : null;

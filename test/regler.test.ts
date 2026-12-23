@@ -93,11 +93,37 @@ describe("rigtige rekvisitioner (anonymiserede)", () => {
 });
 
 describe("kontroller", () => {
-  it("ukendt afsender går til manuel behandling med årsag", () => {
-    const mail = { ...fixture("ab-140095"), from: "Ukendt <someone@example.com>" };
+  it.each(["ab-140095", "fab-879700", "sab-R115260066"])("%s fra en fremmed adresse og med et andet emne læses alligevel", (navn) => {
+    const mail = { ...fixture(navn), from: "Per <per.privat@gmail.com>", subject: "Vil I kigge på den her?" };
     const r = laesMedRegler(mail, tenant);
-    expect(r.status).toBe("ingen_regel");
-    if (r.status === "ingen_regel") expect(r.aarsag).toBe("Kan ikke se, hvem kunden er: afsenderen (someone@example.com) er ikke på kundelisten");
+    if (r.status !== "laest") throw new Error(r.aarsag);
+    const k = kontroller(r.udtraek, mail, tenant);
+    expect(r.udtraek.kundeNoegle).toBe(navn.split("-")[0]);
+    expect(k.fejl).toEqual([]);
+    expect(k.noter.join()).toMatch(/sendt fra en anden adresse/);
+  });
+
+  it("rekvisitionen vinder over en kendt afsender", () => {
+    const r = laesMedRegler({ ...fixture("fab-879700"), from: "jh@abodense.dk" }, tenant);
+    expect(r).toMatchObject({ status: "laest", udtraek: { kundeNoegle: "fab" } });
+  });
+
+  it.each([
+    ["Andelsboligf. Hedelundparken", "hedelund"],
+    ["Boligforeningen Ukendt", null],
+  ])("AB-rekvisition, hvor fakturaen skal til %s", (navn, noegle) => {
+    const mail = fixture("ab-140095");
+    mail.attachments[0]!.text = mail.attachments[0]!.text!.replace(" ARBEJDERNES BOLIGFORENING", ` ${navn}`);
+    const r = laesMedRegler(mail, tenant);
+    if (r.status !== "laest") throw new Error(r.aarsag);
+    expect(r.udtraek.kundeNoegle).toBe(noegle);
+    expect(kontroller(r.udtraek, mail, tenant).sikker).toBe(noegle !== null);
+  });
+
+  it("en anden kunde med SAB's format bliver ikke til SAB", () => {
+    const mail = fixture("sab-R115260066");
+    mail.body = mail.body.replaceAll("Sydfyns Almene Boliger", "Odense Boligselskab").replaceAll("sab.dk", "eksempel.dk");
+    expect(laesMedRegler({ ...mail, from: "noreply@sab.dk" }, tenant)).toMatchObject({ status: "ingen_regel", aarsag: "Der er endnu ingen faste regler for ODENSE BOLIGSELSKAB" });
   });
 
   it("videresendt af HDJ: den oprindelige afsender gælder", () => {
@@ -107,13 +133,13 @@ describe("kontroller", () => {
     expect(r.status).toBe("laest");
   });
 
-  it("rekv.nr. skal stå i emnet", () => {
+  it("et andet rekv.nr. i emnet er en fejl", () => {
     const mail = { ...fixture("fab-883223"), subject: "RekvNr. 883224, toilet" };
     const r = laesMedRegler(mail, tenant);
     if (r.status !== "laest") throw new Error();
     const k = kontroller(r.udtraek, mail, tenant);
     expect(k.sikker).toBe(false);
-    expect(k.fejl[0]).toMatch(/står ikke i emnet/);
+    expect(k.fejl[0]).toMatch(/men 883224 i emnet/);
   });
 
   it("rekv.nr. skal passe til kundens mønster", () => {

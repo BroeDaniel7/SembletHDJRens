@@ -6,7 +6,10 @@ const Kunde = z.object({
   navn: z.string(),
   minubaId: z.string(),
   kontaktAdresseId: z.string().optional(),
+  /** Kun en hjælp, når rekvisitionen ikke selv viser, hvem kunden er. */
   afsendere: z.array(z.string()),
+  /** Navne og domæner, som viser i rekvisitionen, at den er fra kunden. */
+  kendetegn: z.array(z.string()),
   fakturaTilIndeholder: z.string().optional(),
   format: z.enum(["AB", "FAB", "SAB"]).nullable(),
   rekvMoenster: z.string(),

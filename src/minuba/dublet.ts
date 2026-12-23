@@ -55,7 +55,7 @@ export async function findDublet(
 }
 
 /** Samme vej og husnummer. Etagen tæller kun, når den står på begge. */
-function sammeSted(a: string | null, b: string | null): boolean {
+export function sammeSted(a: string | null, b: string | null): boolean {
   if (!a || !b) return false;
   const [x, y] = [a.split("|"), b.split("|")];
   return x.slice(0, 3).join("|") === y.slice(0, 3).join("|") && (!x[3] || !y[3] || x[3] === y[3]);
