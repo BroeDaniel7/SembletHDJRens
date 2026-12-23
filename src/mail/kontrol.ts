@@ -42,7 +42,9 @@ export function kontroller(u: Udtraek, mail: MailInput, tenant: TenantConfig): K
   else if (kunde && !new RegExp(kunde.rekvMoenster).test(rekv)) fejl.push(`Rekvisitionsnummeret ${rekv} ligner ikke ${kunde.navn}s numre`);
   else {
     const iEmne = rekv.startsWith("R") ? mail.subject.includes(rekv) : digits(mail.subject).includes(digits(rekv));
-    if (!iEmne) fejl.push(`Rekvisitionsnummeret ${rekv} står ikke i emnet "${mail.subject}"`);
+    // Kunder uden fast format (fx Barfoed) skriver nummeret i mailteksten og ikke altid i emnet.
+    const iMailen = kunde?.format === null && new RegExp(`(?<![\\dA-Za-z])${rekv}(?!\\d)`).test(mail.body);
+    if (!iEmne && !iMailen) fejl.push(`Rekvisitionsnummeret ${rekv} står ikke i emnet "${mail.subject}"${kunde?.format === null ? " eller i mailteksten" : ""}`);
   }
 
   if (!u.adresse) fejl.push(`Arbejdsadressen mangler gade, nummer eller postnummer${u.adresseRaa ? ` (læst: "${u.adresseRaa}")` : ""}`);

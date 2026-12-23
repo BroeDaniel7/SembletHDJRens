@@ -30,6 +30,8 @@ export const TenantConfig = z.object({
   brugere: z.record(z.string(), Bruger),
   tildeling: z.object({ ansvarlig: z.string(), tildelt: z.string() }),
   manuelBehandlingTil: z.string(),
+  /** Afbryderen til Claude-reserven. Uden API-nøgle er den også slået fra. */
+  claudeReserve: z.boolean(),
   testkunde: z.object({ navn: z.string(), minubaId: z.string(), kontaktAdresseId: z.string() }),
 });
 export type TenantConfig = z.infer<typeof TenantConfig>;

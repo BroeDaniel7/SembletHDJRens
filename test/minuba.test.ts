@@ -340,8 +340,9 @@ describe("opret sag", () => {
   it("opretter intet, når kontrollerne ikke er bestået, eller kunden mangler kontaktadresse", async () => {
     const { m, klient } = opsaet();
     const s = sag("ab-140095");
+    const uden = { ...tenant, kunder: tenant.kunder.map((k) => ({ ...k, kontaktAdresseId: undefined })) };
     await expect(opretSag(klient, tenant, { ...s, kontrol: { ...s.kontrol, sikker: false } }, NU)).rejects.toThrow(/ikke godkendt/);
-    await expect(opretSag(klient, tenant, { ...s, udtraek: { ...s.udtraek, kundeNoegle: "bosera" } }, NU)).rejects.toThrow(/kontaktadresse/);
+    await expect(opretSag(klient, uden, s, NU)).rejects.toThrow(/kontaktadresse/);
     expect(m.kald).toEqual([]);
   });
 

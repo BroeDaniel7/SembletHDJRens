@@ -13,10 +13,12 @@
     "test:minuba": "vitest run --config vitest.minuba.config.ts",
     "test:graph": "vitest run --config vitest.graph.config.ts",
     "test:graph:send": "vitest run --config vitest.graph.config.ts --mode send",
+    "test:claude": "vitest run --config vitest.claude.config.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

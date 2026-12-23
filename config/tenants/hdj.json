@@ -46,6 +46,7 @@
       "noegle": "barfoed",
       "navn": "Barfoed Group P/S",
       "minubaId": "a5563bbf-a02d-4d98-a2b8-e21212aa441c",
+      "kontaktAdresseId": "9F01C9BE-D1FB-4DD3-87DB-DF8955979B88",
       "afsendere": ["@barfoedgroup.dk"],
       "format": null,
       "rekvMoenster": "^[15]\\d{4}$"
@@ -54,6 +55,7 @@
       "noegle": "bosera",
       "navn": "BOSERA",
       "minubaId": "edd68980-3672-465d-af09-69161c892a48",
+      "kontaktAdresseId": "9DAFACCF-C6AC-4899-B0FD-493130CD44E9",
       "afsendere": [],
       "format": null,
       "rekvMoenster": "^10\\d{4}$"
@@ -62,6 +64,7 @@
       "noegle": "obs",
       "navn": "ODENSE BOLIGSELSKAB",
       "minubaId": "b90e6077-92b4-4e65-a4e9-e513ebbabb89",
+      "kontaktAdresseId": "EC41D18D-27C9-49AE-9833-7D95DD9E666E",
       "afsendere": [],
       "format": null,
       "rekvMoenster": "^R\\d{10}$"
@@ -85,5 +88,6 @@
   },
   "tildeling": { "ansvarlig": "daniel", "tildelt": "daniel" },
   "manuelBehandlingTil": "daniel",
+  "claudeReserve": true,
   "testkunde": { "navn": "TEST Daniel Broe (API-test)", "minubaId": "1DBB9D11-CD39-4180-988B-5166219B30A9", "kontaktAdresseId": "D1F4F5CE-DF92-44C6-A04D-CCF1392C024C" }
 }
