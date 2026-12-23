@@ -41,7 +41,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | --- | --- | --- |
 | 1 | Skelet, udtræksskema, læseregler for AB, FAB og SAB, kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
 | 2 | Minuba-adapter | **Færdig.** 51 tests uden netværk og en integrationstest mod testkunden, bestået 22. december |
-| 3 | Microsoft Graph-adapter | **Kode færdig**, testet uden netværk. Mangler `npm run test:graph` med nøgler lokalt |
+| 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning af spuling@ er bestået 23. december. Flyt og send er ikke kørt med den nye kode endnu |
 | 4 | Claude-reserve og mail om manuel behandling | Mangler |
 | 5 | Worker, database, log og skyggetilstand | Mangler |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
@@ -106,7 +106,7 @@ Sådan virker den, og det skal trin 5 vide:
 
 Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.
 
-### Trin 3: Microsoft Graph-adapter (`src/graph/`): kode færdig, integrationstesten mangler
+### Trin 3: Microsoft Graph-adapter (`src/graph/`): færdig
 Sådan virker den, og det skal trin 4 og 5 vide:
 - **Start:** `graphFraMiljoe(process.env, tenant, tilstand)`. Tilstande: `laes` (standard: henter mails, men markerer, flytter og sender intet) og `skriv`. Skyggetilstand i workeren = `laes`.
 - **Hent:** `hentMails(g, { siden, springOver })` giver mails fra indbakken én ad gangen, ældste først, med `input` til læsereglerne, `filer` til sagen og `udeladt` (vedhæftninger, der ikke kunne bruges, fx en mail i mailen). Læste mails er med, for et menneske kan have åbnet dem først. `springOver` får `internetMessageId` og skal slå op i databasen.
@@ -120,6 +120,8 @@ Sådan virker den, og det skal trin 4 og 5 vide:
 - **Log:** handling, modtagere, `internetMessageId` og ordrenr. Aldrig emne eller indhold.
 
 Test: `npm run test:graph` læser kun. `npm run test:graph:send` sender desuden én testmail til daniel@hdjke.dk.
+
+Læsetesten bestod på Daniels pc 23. december: AB 140095 i Behandlet blev læst og godkendt af kontrollerne, når den blev behandlet som videresendt fra HDJ. En mail videresendt fra en privat konto afvises i drift, for afsenderen er ikke på kundelisten. FAB og SAB er ikke prøvet gennem den rigtige postkasse.
 
 Baggrund:
 - App-registrering "HDJ Spuling Agent (pilot)" i HDJ's Entra: client id `ac114eb0-691d-4ed4-ad5f-5e97c8563683`, tenant `6cb996ab-5248-411d-b5b7-3c71005fc448`. Delegerede rettigheder User.Read, offline_access, Mail.ReadWrite.Shared, Mail.Send. Administratorgodkendt af Techno-Design 17. december.
