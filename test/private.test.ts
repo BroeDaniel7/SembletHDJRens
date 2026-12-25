@@ -5,7 +5,7 @@ import { laesMedRegler } from "../src/mail/laes.js";
 import { kontroller } from "../src/mail/kontrol.js";
 import { billedMaal, ocrTekst, pdfTekst } from "../src/mail/pdf.js";
 
-// Kører kun, hvor de rigtige rekvisitioner ligger (fixtures/private, aldrig i git). Springes over i GitHub Actions.
+// Hver test kører kun, hvor dens rigtige rekvisition ligger (fixtures/private, aldrig i git). Springes over i GitHub Actions.
 const dir = "fixtures/private";
 const tenant = loadTenant("config/tenants/hdj.json");
 const cases = [
@@ -14,9 +14,9 @@ const cases = [
   { pdf: "fab-883223.pdf", from: "jcg@fabbo.dk", subject: "RekvNr. 883223, toilet trækker ikke ordentlingt", rekv: "883223", postnr: "5400" },
 ];
 
-describe.skipIf(!existsSync(dir))("rigtige PDF'er (lokalt)", () => {
+describe("rigtige PDF'er (lokalt)", () => {
   for (const c of cases) {
-    it(c.pdf, async () => {
+    it.skipIf(!existsSync(`${dir}/${c.pdf}`))(c.pdf, async () => {
       const text = await pdfTekst(readFileSync(`${dir}/${c.pdf}`));
       const mail = { from: c.from, subject: c.subject, body: "", attachments: [{ filename: c.pdf, contentType: "application/pdf", text }] };
       const r = laesMedRegler(mail, tenant);
