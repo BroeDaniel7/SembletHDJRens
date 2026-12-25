@@ -440,13 +440,19 @@ it("finder kun kunder, der er nævnt som kunde, og ikke lejere, HDJ eller almene
   expect(kunderITekst(navne.map((n) => klient(n)), tekst, "Bo Test", grund).map((x) => x.name)).toEqual(["Ejerforeningen Prøvevej 3", "KB BYG A/S", "Bo Test"]);
 });
 
-it("Barfoeds skærmbilleder bliver til en sag uden Claude", async () => {
-  const { g, m, k, log } = opsaet();
+it("Barfoeds skærmbilleder bliver til en sag uden Claude, også når Minuba komprimerer dem", async () => {
+  const { g, m, k, log, raekke } = opsaet();
   const b = JSON.parse(readFileSync("fixtures/mail/barfoed-51839.json", "utf8"));
-  const billeder = [0, 1].map((i) => bilag({ name: `image00${i}.jpg`, contentType: "image/jpeg", isInline: true, indhold: new Uint8Array([i]) }));
+  const billeder = [0, 1].map((i) => bilag({ name: `image00${i}.jpg`, contentType: "image/jpeg", isInline: true, indhold: new Uint8Array([i, 0, 0, 0]) }));
   g.mails = [mail({ subject: b.subject, from: { emailAddress: { name: "Jim Test", address: "jt@barfoedgroup.dk" } }, body: { content: b.body }, bilag: billeder })];
-  await koer({ ...k, ocrTekst: async (x) => ({ tekst: b.attachments[x[0]!].text, kontrol: b.attachments[x[0]!].kontrolTekst }) });
-  expect(log.map((l) => l.handling)).toEqual(["oprettet_regel"]);
+  const ocr = { ...k, ocrTekst: async (x: Uint8Array) => ({ tekst: b.attachments[x[0]!].text, kontrol: b.attachments[x[0]!].kontrolTekst }) };
+  // Det andet billede når ikke frem i første forsøg. Så må det første ikke komme på igen.
+  let filkald = 0;
+  m.greb = (metode, sti) => (metode === "POST" && sti === "File" && ++filkald === 2 ? svar({}, 503) : undefined);
+  await koer(ocr);
+  await koer(ocr);
+  expect(log.map((l) => l.handling)).toEqual(["fejl", "driftsfejl", "oprettet_regel"]);
+  expect(await raekke()).toMatchObject({ status: "faerdig", vej: "regel" });
   expect(m.ordrer[0]).toMatchObject({ reqno: "51839" });
   expect(m.filer).toHaveLength(2);
 });

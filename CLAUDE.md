@@ -44,7 +44,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 2 | Minuba-adapter | **Færdig.** 51 tests uden netværk og en integrationstest mod testkunden, bestået 22. december |
 | 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning, flytning og beskeder er kørt mod den rigtige postkasse 23. december |
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
-| 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. Barfoed har siden fået egne regler, og en ukendt kunde slås op i Minuba før Claude. Begge skal prøves igen |
+| 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
 | 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Mangler |
 
@@ -119,6 +119,7 @@ Sådan virker den, og det skal trin 5 vide:
 - **Kontaktadresse** er fast pr. kunde i `config/tenants/hdj.json`. En kunde uden giver en fejl, før noget oprettes. Find den i `GET Client?id=` (feltet `lastUsedContactAddressId`).
 - **Token:** det nyeste refresh-token gemmes i `MINUBA_TOKEN_FILE`. Trin 5 kan give `MinubaLogin` et lager i databasen. Hent tokenet fra Supabase én gang, og brug det derefter kun ét sted, for en fornyelse kan gøre det gamle ugyldigt.
 
+- **Vedhæftede billeder** bliver komprimeret af Minuba, så størrelsen skifter (set 25. december). Kontrollen efter oprettelsen kræver kun navn og antal for billeder, men også størrelsen for PDF og tekst.
 - **Link til en sag:** `ordreLink(ordreId)` giver `https://app.minuba.dk/?op=orderdetails&glist=<ordrens id>`.
 
 Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.

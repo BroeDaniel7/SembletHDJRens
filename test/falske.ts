@@ -58,7 +58,11 @@ export class FalskMinuba {
       // Som i Minuba: kontaktadressen kopieres, og id'er kommer tilbage med store bogstaver.
       this.ordrer.push({ ...skabelon, reqno: "", theirref: "", ...f, id, clientId: String(f.clientId).toUpperCase(), contactAddressId: "KOPI", deliveryAddress: this.adresser.find((a) => a.id === f.deliveryAddressId), resources: p.getAll("userId").map((x) => ({ id: x })) });
     }
-    if (sti === "File") this.filer.push({ id, name: f.name, orderId: f.orderId, size: ((p as FormData).get("file1") as File).size });
+    if (sti === "File") {
+      const fil = (p as FormData).get("file1") as File;
+      // Som i Minuba: billeder komprimeres, så størrelsen er en anden end den, der blev sendt.
+      this.filer.push({ id, name: f.name, orderId: f.orderId, size: fil.type.startsWith("image/") ? Math.ceil(fil.size / 2) : fil.size });
+    }
     return svar({ success: "true", entityid: id });
   }
 }

@@ -164,12 +164,13 @@ function findAfvigelser(o: MinubaOrdre, plan: Plan, tenant: TenantConfig): strin
   return Object.keys(ok).filter((k) => !ok[k]);
 }
 
-/** Navn og størrelse skal passe. To filer med samme navn og størrelse kræver to filer i Minuba. */
+/** Navn og størrelse skal passe. Minuba komprimerer billeder (set 25. december 2026), så af dem kræves kun, at filen ikke er tom. To filer med samme navn og størrelse kræver to filer i Minuba. */
 async function manglendeFiler(klient: MinubaKlient, ordreId: string, filer: Fil[]): Promise<Fil[]> {
   if (!filer.length) return [];
   const iMinuba = await klient.hentAlle("File", "file", MinubaFil, { orderId: ordreId });
   return filer.filter((f) => {
-    const i = iMinuba.findIndex((m) => m.name === f.navn && (m.size == null || m.size === f.indhold.byteLength));
+    const passer = (size: number) => (f.contentType.startsWith("image/") ? size > 0 : size === f.indhold.byteLength);
+    const i = iMinuba.findIndex((m) => m.name === f.navn && (m.size == null || passer(m.size)));
     if (i < 0) return true;
     iMinuba.splice(i, 1);
     return false;
