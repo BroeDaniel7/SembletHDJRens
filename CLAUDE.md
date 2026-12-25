@@ -1,6 +1,6 @@
 # Semblet · modul 1: rekvisitionsmails bliver til sager i Minuba
 
-Startfil for Claude Code. Læs den først, og hold den opdateret, når noget ændrer sig. Opdateret 22. december 2026.
+Startfil for Claude Code. Læs den først, og hold den opdateret, når noget ændrer sig. Opdateret 23. december 2026.
 
 Projektejer er Daniel Broe. Svar og skriv på dansk. Mere baggrund ligger i `docs/`:
 - `docs/rekvisition-til-sag.md`: domæneviden. Formater, kundeliste med Minuba-id'er, udtræksskema, dubletkontrol, ordrefelter, mail efter oprettelse, Minuba-API-fakta, kanttilfælde og go-live.
@@ -31,19 +31,20 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 - **Tildeling:** Daniel er ansvarlig og tildelt på alle sager, indtil Daniel siger til. Derefter Henrik Berg som standard. Mails om manuel behandling går til Daniel i testperioden, senere til Jesper.
 - **Persondata:** lejernavne, telefonnumre og adresser hører hjemme i Minuba, ikke i git, logs eller dokumenter. Rigtige rekvisitioner ligger kun i `fixtures/private/` (i `.gitignore`). Testfixtures i `fixtures/mail/` er anonymiserede. Loggen gemmer vej, årsag, rekv.nr. og ordrenr., ikke mailens indhold.
 - **Hemmeligheder** kommer aldrig i git eller chat. De ligger i `.env` lokalt og i `/srv/app/.env` på serveren. Kodeord, der står i mails, gentages aldrig.
+- **Rekvisitionen afgør kunden, ikke afsenderen** (Daniel, 23. december). Alle afsendere behandles i drift, for kundens folk kan sende fra en hvilken som helst adresse. En ukendt afsender giver kun en note på sagen.
 - **Det kundespecifikke er data** (`config/tenants/<kunde>.json`), og reglerne pr. format er kode.
 - **Alle tests skal bestå** (GitHub Actions), før der deployes. Et nyt format får en ny regel og en ny test med facit fra den ordre, HDJ selv har oprettet i Minuba.
 - Skriv nye beslutninger og fund ind i denne fil eller i `docs/`.
 
-## Status pr. 22. december 2026
+## Status pr. 23. december 2026
 
 | Trin | Indhold | Status |
 | --- | --- | --- |
-| 1 | Skelet, udtræksskema, læseregler for AB, FAB og SAB, kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
+| 1 | Skelet, udtræksskema, læseregler for AB, FAB, SAB og Barfoed (skærmbilleder), kontroller, kunde ud fra afsender, tests | **Færdig.** 14 tests grønne (11 på anonymiserede rigtige rekvisitioner og fejltilfælde, 3 på rigtige PDF'er, der kun kører lokalt) |
 | 2 | Minuba-adapter | **Færdig.** 51 tests uden netværk og en integrationstest mod testkunden, bestået 22. december |
-| 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning af spuling@ er bestået 23. december. Flyt og send er ikke kørt med den nye kode endnu |
-| 4 | Claude-reserve og mail om manuel behandling | Mangler |
-| 5 | Worker, database, log og skyggetilstand | Mangler |
+| 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning, flytning og beskeder er kørt mod den rigtige postkasse 23. december |
+| 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
+| 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
 | 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Mangler |
 
@@ -58,34 +59,50 @@ src/mail/types.ts         MailInput og udtræksskemaet (zod), som både regler o
 src/mail/rules/ab.ts      Arbejdernes Boligforening (PDF), "Faktura skal stiles" vinder
 src/mail/rules/fab.ts     FAB (PDF, kun side 1)
 src/mail/rules/sab.ts     SAB (ren mailtekst fra noreply@sab.dk)
-src/mail/laes.ts          lag 1: vælg regel ud fra afsender; ukendt kunde/format giver en årsag
+src/mail/rules/barfoed.ts Barfoed (skærmbilleder fra lejerappen, læst med OCR)
+src/mail/laes.ts          lag 1: vælg regel ud fra rekvisitionens format; ukendt kunde/format giver en årsag
 src/mail/kontrol.ts       lag 2: kontrollerne, årsager i klart sprog, noter, ordretypeforslag, akut, opfølgning
-src/mail/kunde.ts         oprindelig afsender i videresendte mails, kunde ud fra afsender og fakturamodtager
+src/mail/kunde.ts         kunden ud fra kendetegn i fil og mailtekst, fakturamodtager og oprindelig afsender
 src/mail/vurder.ts        rensesag eller ej, ordretype (agent-viden afsnit 8)
-src/mail/pdf.ts           pdftotext -layout og Tesseract (dansk)
+src/mail/afgoer.ts        regler først, så Claude, ellers manuel behandling
+src/mail/eksempel.ts      gemmer mails, reglerne ikke klarede (persondata, aldrig i git)
+src/claude/svar.ts        instruks og svarskema til Claude, og svaret gjort til et udtræk
+src/claude/reserve.ts     Claude som reserve: ét kald, fast skema, ingen værktøjer
+src/claude/mellemled.ts   uden API-nøgle: spørgsmålet på mail ("Indsæt i Claude") og svaret retur
+src/worker/main.ts        start: tilstand fra MODE, hvert 15. minut eller én gang
+src/worker/koer.ts        dispatcheren: én kørsel fra indbakke til sag, besked og fejl
+src/worker/lager.ts       hvad der er sket med hver mail, og hvilke beskeder der er sendt
+src/worker/db.ts          tabellerne, Postgres eller en lokal database (PGlite)
+src/mail/pdf.ts           pdftotext -layout, Tesseract (to læsninger) og billeders mål
 src/oauth.ts              login med refresh-token (fælles), og hvor det nyeste token gemmes
 src/fil.ts, src/miljoe.ts fælles filtype og læsning af .env
 src/graph/klient.ts       kald til Microsoft Graph: nye forsøg, sider, fejl, tilstande (laes, skriv), log
 src/graph/postkasse.ts    hent mails og vedhæftninger, markér læst og flyt til Behandlet
 src/graph/send.ts         send mail, kun til egne domæner
 src/graph/besked.ts       beskeden om en ny sag
+src/graph/manuel.ts       beskeden om manuel behandling
 src/minuba/token.ts       Minuba-login
 src/minuba/klient.ts      læse- og skrivekald, tilstande (toer, testkunde, kladde), log
 src/minuba/dublet.ts      dubletkontrol
 src/minuba/adresse.ts     find eller opret arbejdsadressen
+src/minuba/kunder.ts      find en kunde i Minuba, når den ikke er på kundelisten
 src/minuba/sag.ts         opret kladden, kontrollér felterne, vedhæft rekvisitionen
 src/minuba/brugere.ts     brugernes mailadresser
 test/minuba.test.ts       adapteren mod et efterlignet Minuba og optagede svar (fixtures/minuba)
 test/minuba.integration.test.ts  mod testkunde 487, kun med npm run test:minuba
 test/graph.test.ts        adapteren mod et efterlignet Microsoft Graph
 test/graph.integration.test.ts   mod spuling@, kun med npm run test:graph
+test/reserve.test.ts      reserven og manuel behandling mod et efterlignet Claude API
+test/claude.integration.test.ts  mod det rigtige Claude med anonymiserede mails, kun med npm run test:claude
+test/worker.test.ts       dispatcheren mod efterlignet Graph og Minuba, også fejl og afbrydelser
+test/falske.ts            de efterlignede tjenester
 test/regler.test.ts       anonymiserede rigtige rekvisitioner + fejltilfælde
 test/private.test.ts      rigtige PDF'er i fixtures/private (springes over, hvis mappen mangler)
 ```
 
-Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden) og `npm run test:graph` (læser spuling@). De to sidste kræver nøgler i `.env`. Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og til OCR `tesseract` med `tesseract-ocr-dan`.
+Kommandoer: `npm ci`, `npm run check` (typecheck og tests), `npm run test:minuba` (rigtigt Minuba, kun testkunden) `npm run test:graph` (læser spuling@) og `npm run test:claude` (to kald til Claude). De tre sidste kræver nøgler i `.env`. `npm run proev` kører dispatcheren én gang i testtilstand. Kræver Node 22.12 eller nyere, `pdftotext` (poppler-utils) og `tesseract` 5 med sprogene `eng` og `dan`. `dan` skal være fra `tesseract-ocr/tessdata_best` (sæt evt. `TESSDATA_DIR`), for den i Ubuntu læser "51" som "57" på Barfoeds billeder.
 
-Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
+Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresendt fra info@hdjke.dk og jesper@hdjke.dk) og i spuling@. Facit: Barfoed 51839 → ordre 25106, AB 140095 → ordre 25480, FAB 879700 → 25420, FAB 883223 → 25466, SAB R115260066 → 25318.
 
 ## Trinene i detaljer (trin 2-7)
 
@@ -99,9 +116,10 @@ Sådan virker den, og det skal trin 5 vide:
 - **Log:** id'er, rekv.nr. og feltnavne. Aldrig navne, telefonnumre, adresser eller filindhold.
 - **Adresse:** en af kundens adresser genbruges kun ved entydigt match, og kun hvis den ikke har en anden lejers navn eller telefon. Nye adresser oprettes uden `clientId`, så lejeren kun står på ordren og ikke i kundens adresseliste.
 - **Dublet:** AB og Hedelundparken deler nummerserie, så et nummer hos den ene tæller også for den anden.
-- **Kontaktadresse** er fast pr. kunde i `config/tenants/hdj.json`. Kunder uden (Barfoed, BOSERA, Odense Boligselskab) giver en fejl, før noget oprettes. Find den i `GET Client?id=` (feltet `lastUsedContactAddressId`).
+- **Kontaktadresse** er fast pr. kunde i `config/tenants/hdj.json`. En kunde uden giver en fejl, før noget oprettes. Find den i `GET Client?id=` (feltet `lastUsedContactAddressId`).
 - **Token:** det nyeste refresh-token gemmes i `MINUBA_TOKEN_FILE`. Trin 5 kan give `MinubaLogin` et lager i databasen. Hent tokenet fra Supabase én gang, og brug det derefter kun ét sted, for en fornyelse kan gøre det gamle ugyldigt.
 
+- **Vedhæftede billeder** bliver komprimeret af Minuba, så størrelsen skifter (set 25. december). Kontrollen efter oprettelsen kræver kun navn og antal for billeder, men også størrelsen for PDF og tekst.
 - **Link til en sag:** `ordreLink(ordreId)` giver `https://app.minuba.dk/?op=orderdetails&glist=<ordrens id>`.
 
 Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.
@@ -110,7 +128,7 @@ Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 2
 Sådan virker den, og det skal trin 4 og 5 vide:
 - **Start:** `graphFraMiljoe(process.env, tenant, tilstand)`. Tilstande: `laes` (standard: henter mails, men markerer, flytter og sender intet) og `skriv`. Skyggetilstand i workeren = `laes`.
 - **Hent:** `hentMails(g, { siden, springOver })` giver mails fra indbakken én ad gangen, ældste først, med `input` til læsereglerne, `filer` til sagen og `udeladt` (vedhæftninger, der ikke kunne bruges, fx en mail i mailen). Læste mails er med, for et menneske kan have åbnet dem først. `springOver` får `internetMessageId` og skal slå op i databasen.
-- **Billeder i mailteksten** under 20 KB regnes for logoer og springes over. Billeder får ingen tekst endnu, for ingen regel bruger OCR.
+- **Billeder i mailteksten** under 20 KB, eller hvor den korteste side er under 250 pixels, regnes for logoer og springes over. Andre billeder læses med OCR.
 - **Færdig med en mail:** `markerBehandlet(g, internetMessageId)` kan kaldes igen efter en fejl. Den slår mailen op på `internetMessageId`, fordi Graph-id'et skifter.
 - **Besked:** `sendMail(g, nySagMail({...}))`. Adresserne findes med `brugerMail()` fra Minuba-adapteren. Der kan kun sendes til kundens egne domæner (`egneDomaener`), så en mail aldrig kan ende hos et boligselskab.
 - **Send aldrig igen automatisk** efter `GraphFejl` med `uvist = true`: mailen kan være sendt. Gem tidspunktet pr. ordre.
@@ -121,7 +139,7 @@ Sådan virker den, og det skal trin 4 og 5 vide:
 
 Test: `npm run test:graph` læser kun. `npm run test:graph:send` sender desuden én testmail til daniel@hdjke.dk.
 
-Læsetesten bestod på Daniels pc 23. december: AB 140095 i Behandlet blev læst og godkendt af kontrollerne, når den blev behandlet som videresendt fra HDJ. En mail videresendt fra en privat konto afvises i drift, for afsenderen er ikke på kundelisten. FAB og SAB er ikke prøvet gennem den rigtige postkasse.
+Læsetesten bestod på Daniels pc 23. december: AB 140095 i Behandlet blev læst og godkendt af kontrollerne, når den blev behandlet som videresendt fra HDJ. FAB og SAB er prøvet gennem den rigtige postkasse samme dag med `npm run proev`.
 
 Baggrund:
 - App-registrering "HDJ Spuling Agent (pilot)" i HDJ's Entra: client id `ac114eb0-691d-4ed4-ad5f-5e97c8563683`, tenant `6cb996ab-5248-411d-b5b7-3c71005fc448`. Delegerede rettigheder User.Read, offline_access, Mail.ReadWrite.Shared, Mail.Send. Administratorgodkendt af Techno-Design 17. december.
@@ -134,22 +152,60 @@ Baggrund:
 - Mails i tvivl bliver ulæste i indbakken. Alt testet 18. december (se `docs/reference/supabase-m365-api.ts`).
 - Login-flowet (authorization code) ligger midlertidigt i Supabase (`docs/reference/supabase-m365-auth.ts`) med redirect `https://vvgcutowvwwyswagznjk.supabase.co/functions/v1/m365-auth`. Når appen får et domæne, flyttes redirect-adressen i Entra til appen.
 
-### Trin 4: Claude-reserve og manuel behandling
+### Trin 4: Claude-reserve og manuel behandling: kode færdig
+Sådan virker den, og det skal trin 5 vide:
+- **Afgørelsen:** `afgoer(mail, tenant, svar)` er ren kode uden netværk. Vejene er `regel` og `claude` (opret sagen), `spoerg_claude` (Claude er ikke spurgt endnu) og `manuel`, `ikke_rens` og `ny_kunde` (send `manuelMail()`, opret intet).
+- **Kunden findes i denne rækkefølge** (`kundeFraIndhold()`): kendetegn i de vedhæftede filers tekst, så i emne og mailtekst, og til sidst afsenderen. `kendetegn` står pr. kunde i kundeopsætningen. Peger et trin på flere kunder, spørges Claude. Hos AB afgør "Faktura skal stiles" kunden, og en modtager, der ikke er på listen, bliver ikke til AB. Siger kun mailteksten eller afsenderen noget, skal navnet, Claude har læst, passe med kunden.
+- **Emnet** må mangle rekv.nr., men ikke have et andet af kundens numre.
+- **Ukendt kunde slås op i Minuba, før Claude spørges** (Daniel, 23. december). `kunderITekst()` ser, om en af Minubas kunder er nævnt i mailen. Er ingen det, spørges Claude ikke, og `nyKundeTil` får besked om en ny kunde (eller `manuelBehandlingTil`, når det ikke ses, at det er en rensesag). Foreninger og firmaer tæller overalt i teksten, andre navne kun som afsender eller alene på en linje, for de kan være lejere. En PDF uden tekst går altid til Claude. Svaghed: en gammel kunde, der staves anderledes end i Minuba, meldes som ny.
+- **Har reglerne læst fakturamodtageren** (AB), slås det navn op direkte, og Claude spørges ikke.
+- **Er kunden nævnt**, læser Claude resten, og navnet slås op igen, for HDJ har gamle kunder, som ikke er på appens liste. Claude læser navnet, og `findKunde()` søger efter præcis det navn (uden A/S og lignende). Ét match: kladden oprettes på kunden med en note om at kontrollere den, og `nyKundeTil` får kopi. Hedder flere det samme, afgør kundens mailadresse i Minuba det. Et personnavn fra en privat mailadresse (Gmail) er ikke nok: kundens mail eller adresse i Minuba skal også passe. Står den fundne kunde på listen, skal rekv.nr. passe til dens mønster.
+- **Uden rekv.nr.** (kun kunder uden for listen): har kunden en ordre på samme adresse fra de sidste 14 dage, går mailen til manuel behandling, ellers oprettes sagen.
+- **Ny kunde, som Minuba ikke kender entydigt:** er alt andet i orden, får `nyKundeTil` en mail om at godkende kunden. Ligner navnet en kunde på listen, står det i mailen. Appen opretter aldrig selv en kunde i Minuba. Når kunden er oprettet i Minuba eller står i kundeopsætningen, opretter dispatcheren selv sagen, hvis mailen stadig ligger i indbakken. Efter 30 dage opgives den.
+- **Rensesag eller ej:** søgeordene og Claude skal være enige. Kender søgeordene ikke opgaven, afgør Claude det.
+- **"Indsæt i Claude" (kun til test):** uden API-nøgle sendes spørgsmålet til `claudeViaMail` (Daniel) med emnet "Indsæt i Claude [nummer]". Daniel sætter det ind i Claude og svarer på mailen. Svaret går til spuling@, tages kun imod fra Daniels adresse og går gennem samme skema og kontroller som API'et. Fjern `claudeViaMail` fra kundeopsætningen, før modulet går i drift.
+- **Afbryder:** `claudeReserve` i kundeopsætningen. En tom `ANTHROPIC_API_KEY` slår den også fra. Loftet på 10 dollars sættes i Claude Console; koden har ikke sit eget. Over loftet går mailen til manuel behandling.
+- **Claude afgør ikke kunden alene.** Koden finder den ud fra kendetegn eller et navneopslag i Minuba. Tvivl, flere sager i samme mail, eller en adresse eller telefon, der ikke kan genfindes i teksten, giver manuel behandling. Er der filer uden tekst (billeder), kan det sidste ikke kontrolleres.
+- **Flere PDF'er** fra AB eller FAB læses ikke af reglerne, for de læser kun én, og den anden sag ville blive glemt.
+- **Barfoed** sender rekv.nr. i mailteksten og resten på skærmbilleder fra lejerappen. Et forkert læst husnummer opdages ikke af nogen, så hvert billede læses to gange (dansk og engelsk model), og alle tal skal være ens. Ellers, og ved flere opgaver, en afskåret beskrivelse eller en anden adresse i emnet, går mailen til Claude. Reglen bygger på ét eksempel.
+- **OCR-tekst modbeviser aldrig Claudes svar** (`kanSoeges()`), for den er for usikker.
+- **Sager læst af Claude** har en note om at sammenligne med rekvisitionen.
+- **Eksempler:** `gemEksempel(EKSEMPEL_MAPPE, mail, afgoerelse)` for vejene `claude`, `manuel` og `ikke_rens`. Sletning efter en fast frist er ikke lavet endnu.
+- **Log:** `internetMessageId`, model, tokens og fejlkode. Aldrig indhold.
+
+Test: `npm run test:claude` sender to anonymiserede mails til Claude og sammenligner svaret med reglernes.
+
+Beslutninger bag:
 - Kun når reglerne ikke er sikre: ét kald pr. mail til `claude-sonnet-5-5`, uden værktøjer, kort instruks, svar i udtræksskemaet (`src/mail/types.ts`) som JSON. PDF og billeder sendes direkte, så OCR ikke er nødvendig her. Kald må køre samtidig.
 - Svaret skal bestå de samme kontroller (`kontroller()`).
 - Afbryder og loft: kan slås fra i opsætningen. Loft 10 dollars om måneden i Claude Console (skøn 2,50-4,50 dollars). Er Claude nede eller over loftet, går mailen til manuel behandling.
 - Manuel behandling: opret intet, lad mailen være ulæst, send én mail pr. rekvisition med årsagen fra `kontrol.fejl` og rekvisitionen vedhæftet. "Ikke en rensesag" får samme slags mail. Dublet: log og stop.
 - Mails, der endte hos Claude eller som manuelle, gemmes som næste eksempler i en privat mappe (persondata).
 
-### Trin 5: Worker og database
+### Trin 5: Worker og database: kode færdig
+Sådan virker den:
+- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alt på testkunden, og kun mails sendt eller videresendt af `testAfsendere` eller adresserne i `TEST_AFSENDERE` i `.env`, så kundernes egne mails ikke røres) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
+- **Rækkefølge:** opret kladden, send besked, flyt til Behandlet. Hvert trin gemmes, så en afbrudt kørsel fortsætter samme sted uden dobbeltsager og dobbeltbeskeder. En dublet flyttes også til Behandlet.
+- **Mail uden filer** (fx SAB): mailteksten vedhæftes sagen som `rekvisition.txt`. Ikke prøvet mod det rigtige Minuba endnu.
+- **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, kan appen ikke sende mail, og fejlen står kun i loggen. Trin 6 skal have en anden vej til at opdage det. I skygge sendes heller ingen fejlmails.
+- **Lejerdata i databasen:** kun Claudes svar, mens en sag venter. Det slettes, når sagen er færdig, og senest efter 30 dage. Årsagen gemmes uden citater fra mailen.
+- **Database:** `DATABASE_URL` til Postgres. Tom giver en lokal database i `.data/`. Kun én kørsel ad gangen (lås i databasen).
+- **Mål:** `npm run worker -- --maal` viser antal mails pr. vej.
+
+Beslutninger bag:
 - Kørsel hvert 15. minut. Tilstande: `skygge` (læser og logger, hvad den ville gøre; ændrer intet), `kladde` (opretter kladder), senere `drift`. Start i skygge.
 - Postgres-tabel med én række pr. mail: internetMessageId, modtaget, kunde, rekv.nr., vej (regel, claude, manuel, dublet, ikke_rens), årsag, ordrenr., tidspunkt for besked. Ingen lejerdata.
 - Idempotent: en mail behandles én gang, en besked sendes én gang pr. ordre, et nyt forsøg efter fejl må ikke give dobbeltsager.
 - Fejl (token udløbet, Minuba nede) giver én fejlmail til Daniel. HDJ falder tilbage på papir.
 - Mål: andel klaret med regler, med Claude og manuelt, og antal fejl.
 
+### Forslag: brugerflade til sagsopretteren (ikke besluttet)
+Daniel har 23. december bedt om en vurdering af en side, hvor Daniel og Jesper kan melde nye kunder med eksempel, så reglerne udvides og Claude bruges mindre. Vurdering: god idé, men efter skyggedriften, for den viser, hvilke kunder og formater der mangler, og siden kræver domæne og login.
+1. **Kunder som data:** godkend en ny kunde, afsendere, nummermønster og søgeord direkte i appen. Kundelisten flyttes fra JSON til databasen. Det løser de fleste nye kunder.
+2. **Nye formater:** upload et eksempel, og ret felterne til det rigtige. Claude foreslår en regel, som prøves mod alle gemte eksempler. Regler er kode og går gennem tests og godkendelse, ikke direkte i drift.
+
 ### Trin 6: Docker, CI og deploy
-- Docker-image med Node 22, poppler-utils og tesseract-ocr-dan. Compose med worker og Postgres (eller den fælles Postgres på serveren).
+- Docker-image med Node 22, poppler-utils, tesseract-ocr og `dan.traineddata` fra tessdata_best (ikke pakken tesseract-ocr-dan). Compose med worker og Postgres (eller den fælles Postgres på serveren).
 - GitHub Actions: typecheck og tests ved hvert push; image til GHCR kun når testene består.
 - Serveren henter selv nye images (systemd-timer med `docker compose pull && docker compose up -d` eller en runner, der kun kalder ud). Ingen indgående porte.
 - Flyt tokens fra Supabase til serveren: Minuba-refresh-token ligger i tabellen `minuba_tokens` (id `default`), Microsoft-refresh-token i `m365_tokens` (id `default`). Læs dem med Supabase-MCP/SQL, og læg dem direkte i serverens `.env` eller database, aldrig i git eller chat.
@@ -193,7 +249,10 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
-- Formater, der ikke er set endnu: Barfoed (skærmbilleder, OCR ikke testet), BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
+- Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.
+- Formater, der ikke er set endnu: BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
+- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Åbent: om der skal ligge en skriftlig databehandleraftale før drift.
+- Hvor længe eksempler med persondata må gemmes i `EKSEMPEL_MAPPE`.
 - Hvornår sagerne skal til Henrik, og hvornår mails om manuel behandling skal til Jesper. Daniel beslutter.
 - Skift til egen identitet for appen med afsender spuling@ (programrettigheder begrænset til den ene postkasse), før Henrik bliver standard. Kræver Techno-Design.
 - Gratisplanen i Supabase pauser projekter ved inaktivitet. Ikke et problem, når driften er flyttet.

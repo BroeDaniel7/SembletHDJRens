@@ -15,6 +15,8 @@ export interface NySag {
   /** Mailadresser. Er den ansvarlige også tildelt, sendes kun én mail. */
   tildelt: string[];
   ansvarlig: string;
+  /** Andre, der skal have en kopi. */
+  kopi?: string[];
 }
 
 /** Den første sætning i opgaven, højst 60 tegn. */
@@ -46,7 +48,7 @@ export function nySagMail(s: NySag): NyMail {
   const opgave = kortOpgave(u.opgave);
   return {
     til: s.tildelt,
-    cc: [s.ansvarlig],
+    cc: [...new Set([s.ansvarlig, ...(s.kopi ?? [])])],
     emne: `${k.akut ? "AKUT: " : ""}Ny rensesag ${s.ordrenr}: ${adresse}${opgave ? ` – ${opgave}` : ""}`,
     tekst: linjer.join("\n"),
     filer: s.filer,

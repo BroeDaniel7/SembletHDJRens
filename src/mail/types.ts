@@ -6,7 +6,13 @@ export interface MailAttachment {
   contentType: string;
   /** Tekstlaget fra PDF'en eller OCR-teksten fra et billede. */
   text?: string;
+  /** Kun billeder: den samme tekst læst igen med en anden OCR-model, så tal kan kontrolleres. */
+  kontrolTekst?: string;
 }
+
+export const erBillede = (a: MailAttachment): boolean => a.contentType.startsWith("image/");
+/** Kan alt i mailen genfindes som tekst? OCR af et billede er for usikker til at modbevise noget. */
+export const kanSoeges = (mail: MailInput): boolean => mail.attachments.every((a) => a.text && !erBillede(a));
 
 export interface MailInput {
   from: string;
@@ -27,7 +33,7 @@ export type Adresse = z.infer<typeof Adresse>;
 
 /** Udtræksskemaet (agent-viden afsnit 4). Samme skema bruges af reglerne og af Claude-reserven. */
 export const Udtraek = z.object({
-  format: z.enum(["AB", "FAB", "SAB", "CLAUDE"]),
+  format: z.enum(["AB", "FAB", "SAB", "BARFOED", "CLAUDE"]),
   kundeNoegle: z.string().nullable(),
   rekvNr: z.string().nullable(),
   rekvDato: z.string().nullable(),

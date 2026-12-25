@@ -56,6 +56,26 @@ describe("rigtige rekvisitioner (anonymiserede)", () => {
     expect(k.ordretype.navn).toBe("Rensning af afløb");
   });
 
+  // Facit: ordre 25106.
+  it("Barfoed 51839 (skærmbilleder)", () => {
+    const { u, k } = laes("barfoed-51839");
+    expect(u).toMatchObject({
+      format: "BARFOED",
+      kundeNoegle: "barfoed",
+      rekvNr: "51839",
+      opgave: "Delvis stoppet faldstamme. stoppet vask. vasken i køkkenet er stoppet lejer har renset hvad de kan det er længere ned",
+      adresse: { gade: "Testergade", nr: "51", etage: "lejl. 4", postnr: "5000", by: "Odense C" },
+      lejemaal: "99-000-0001-01",
+      lejer: "Åse Prøve",
+      lejerTelefoner: ["20000004"],
+      lejerMail: "aseprove1@example.com",
+      bestiltAf: "Jim Test",
+      bestillerMail: "jt@barfoedgroup.dk",
+    });
+    expect(k.fejl).toEqual([]);
+    expect(k.ordretype.navn).toBe("Rensning af faldstamme");
+  });
+
   it("FAB 883223 (opfølgning)", () => {
     const { u, k } = laes("fab-883223");
     expect(u).toMatchObject({
@@ -93,11 +113,37 @@ describe("rigtige rekvisitioner (anonymiserede)", () => {
 });
 
 describe("kontroller", () => {
-  it("ukendt afsender går til manuel behandling med årsag", () => {
-    const mail = { ...fixture("ab-140095"), from: "Ukendt <someone@example.com>" };
+  it.each(["ab-140095", "fab-879700", "sab-R115260066"])("%s fra en fremmed adresse og med et andet emne læses alligevel", (navn) => {
+    const mail = { ...fixture(navn), from: "Per <per.privat@gmail.com>", subject: "Vil I kigge på den her?" };
     const r = laesMedRegler(mail, tenant);
-    expect(r.status).toBe("ingen_regel");
-    if (r.status === "ingen_regel") expect(r.aarsag).toBe("Kan ikke se, hvem kunden er: afsenderen (someone@example.com) er ikke på kundelisten");
+    if (r.status !== "laest") throw new Error(r.aarsag);
+    const k = kontroller(r.udtraek, mail, tenant);
+    expect(r.udtraek.kundeNoegle).toBe(navn.split("-")[0]);
+    expect(k.fejl).toEqual([]);
+    expect(k.noter.join()).toMatch(/sendt fra en anden adresse/);
+  });
+
+  it("rekvisitionen vinder over en kendt afsender", () => {
+    const r = laesMedRegler({ ...fixture("fab-879700"), from: "jh@abodense.dk" }, tenant);
+    expect(r).toMatchObject({ status: "laest", udtraek: { kundeNoegle: "fab" } });
+  });
+
+  it.each([
+    ["Andelsboligf. Hedelundparken", "hedelund"],
+    ["Boligforeningen Ukendt", null],
+  ])("AB-rekvisition, hvor fakturaen skal til %s", (navn, noegle) => {
+    const mail = fixture("ab-140095");
+    mail.attachments[0]!.text = mail.attachments[0]!.text!.replace(" ARBEJDERNES BOLIGFORENING", ` ${navn}`);
+    const r = laesMedRegler(mail, tenant);
+    if (r.status !== "laest") throw new Error(r.aarsag);
+    expect(r.udtraek.kundeNoegle).toBe(noegle);
+    expect(kontroller(r.udtraek, mail, tenant).sikker).toBe(noegle !== null);
+  });
+
+  it("en anden kunde med SAB's format bliver ikke til SAB", () => {
+    const mail = fixture("sab-R115260066");
+    mail.body = mail.body.replaceAll("Sydfyns Almene Boliger", "Odense Boligselskab").replaceAll("sab.dk", "eksempel.dk");
+    expect(laesMedRegler({ ...mail, from: "noreply@sab.dk" }, tenant)).toMatchObject({ status: "ingen_regel", aarsag: "Der er endnu ingen faste regler for ODENSE BOLIGSELSKAB" });
   });
 
   it("videresendt af HDJ: den oprindelige afsender gælder", () => {
@@ -107,13 +153,13 @@ describe("kontroller", () => {
     expect(r.status).toBe("laest");
   });
 
-  it("rekv.nr. skal stå i emnet", () => {
+  it("et andet rekv.nr. i emnet er en fejl", () => {
     const mail = { ...fixture("fab-883223"), subject: "RekvNr. 883224, toilet" };
     const r = laesMedRegler(mail, tenant);
     if (r.status !== "laest") throw new Error();
     const k = kontroller(r.udtraek, mail, tenant);
     expect(k.sikker).toBe(false);
-    expect(k.fejl[0]).toMatch(/står ikke i emnet/);
+    expect(k.fejl[0]).toMatch(/men 883224 i emnet/);
   });
 
   it("rekv.nr. skal passe til kundens mønster", () => {
@@ -150,5 +196,30 @@ describe("kontroller", () => {
     const k = kontroller({ ...r.udtraek, opgave: "Se venligst på det" }, { ...mail, subject: "Rek. 140095" }, tenant);
     expect(k.sikker).toBe(false);
     expect(k.fejl.join()).toMatch(/Kan ikke afgøre/);
+  });
+});
+
+describe("Barfoeds skærmbilleder afvises, når de ikke er sikre", () => {
+  type Ret = (m: MailInput) => void;
+  const erstat = (i: number, felt: "text" | "kontrolTekst", fra: string, til: string): Ret => (m) => {
+    expect(m.attachments[i]![felt]).toContain(fra);
+    m.attachments[i]![felt] = m.attachments[i]![felt]!.replaceAll(fra, til);
+  };
+  it.each<[string, Ret, string]>([
+    ["husnummeret er læst forskelligt", erstat(1, "text", "Testergade 51", "Testergade 57"), "Tallene på billedet"],
+    ["telefonnummeret er læst forskelligt", erstat(0, "kontrolTekst", "20 00 00 04", "20 00 00 09"), "Tallene på billedet"],
+    ["et ciffer i telefonnummeret mangler", erstat(0, "text", "20 00 00 04", "20 00 00 0"), "Tallene på billedet"],
+    ["kontrollæsningen mangler", (m) => delete m.attachments[1]!.kontrolTekst, "Tallene på billedet"],
+    ["beskrivelsen er skåret af", erstat(1, "text", "Tildeling af opgave", ""), "Hele opgavens beskrivelse"],
+    ["lejeren er en anden", erstat(0, "text", "Åse Prøve", "Bo Prøve"), "to forskellige lejere"],
+    ["arbejdsstedet er et andet end lejerens", erstat(1, "text", "Åse Prøve\nTestergade", "Åse Prøve\nAndengade"), "ikke ens"],
+    ["der er to opgaver", (m) => m.attachments.push({ ...m.attachments[1]! }), "flere opgaver"],
+    ["der er to rekvisitionsnumre", (m) => (m.body += "\nRekv. nr. 51840"), "flere rekvisitionsnumre"],
+    ["emnet har en anden adresse", (m) => (m.subject = "Korsgade 4 / Testergade 51"), "en anden adresse"],
+    ["der også er en PDF", (m) => m.attachments.push({ filename: "x.pdf", contentType: "application/pdf", text: "x" }), "to forskellige rekvisitioner"],
+  ])("%s", (_navn, ret, aarsag) => {
+    const m = fixture("barfoed-51839");
+    ret(m);
+    expect(laesMedRegler(m, tenant)).toMatchObject({ status: "ingen_regel", aarsag: expect.stringContaining(aarsag) });
   });
 });

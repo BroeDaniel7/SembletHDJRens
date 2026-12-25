@@ -8,19 +8,27 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "worker": "npm run build --silent && node dist/worker/main.js",
+    "proev": "npm run build --silent && node dist/worker/main.js --test --een-gang",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:minuba": "vitest run --config vitest.minuba.config.ts",
     "test:graph": "vitest run --config vitest.graph.config.ts",
     "test:graph:send": "vitest run --config vitest.graph.config.ts --mode send",
+    "test:claude": "vitest run --config vitest.claude.config.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "typescript": "^5.7.0",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"

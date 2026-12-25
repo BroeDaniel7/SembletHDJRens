@@ -6,7 +6,7 @@ Vidensbase for agenten, der skal læse spuling@hdjke.dk og oprette rensesager i 
 
 Agenten må gerne være klog, men den gætter ikke: ved tvivl lægges sagen i tjek-køen til et menneske.
 
-**Læsning (ændret 17. december 2026, aften: regler først):** Appen på KVM 2 læser mailen med faste regler pr. format: PDF'ens tekstlag (AB og FAB har et), mailteksten (SAB) og lokal OCR til skærmbilleder (Barfoed, ikke testet). Koden kontrollerer felterne: kunde ud fra afsender, rekv.nr.-mønster pr. kunde, samme rekv.nr. i emne og PDF, telefonformat og adresse. Reglerne er kun sikre, når alle kontroller er bestået. Mangler et felt, eller er der uoverensstemmelse, læser Claude mailen via API (ét kald pr. mail), og svaret går gennem de samme kontroller. Modellen er Sonnet (besluttet 18. december 2026). Består svaret heller ikke, oprettes intet: mailen bliver ulæst i spuling@, og Jesper får én mail pr. rekvisition med årsagen i klart sprog (fx "Kan ikke se, hvem kunden er: afsenderen er ikke på kundelisten") og rekvisitionen vedhæftet. Det samme sker, hvis Claude er nede eller over loftet. I testperioden går de mails til Daniel. Mangler kun lejertelefon eller lejernavn, oprettes sagen alligevel med en note om, hvad der mangler (krav R10 fra mødet). I piloten bliver alt til kladder, som et menneske godkender. Et nyt format får sin egen regel, som Claude Code skriver ud fra et eksempel. Appen logger ikke ind på AI-tjenester gennem en browser, fordi det er forbudt efter vilkårene og ustabilt. Prototype: `kode/mail-regler.py` (porteret til `src/mail/rules/`).
+**Læsning (ændret 17. december 2026, aften: regler først):** Appen på KVM 2 læser mailen med faste regler pr. format: PDF'ens tekstlag (AB og FAB har et), mailteksten (SAB) og lokal OCR til skærmbilleder (Barfoed, hvert billede læses to gange, og tallene skal være ens). Koden kontrollerer felterne: kunde ud fra rekvisitionen, ikke afsenderen, rekv.nr.-mønster pr. kunde, samme rekv.nr. i emne og PDF, telefonformat og adresse. Reglerne er kun sikre, når alle kontroller er bestået. Mangler et felt, eller er der uoverensstemmelse, slås en ukendt kunde først op i Minuba (findes den ikke, meldes den som ny kunde uden Claude), og ellers læser Claude mailen via API (ét kald pr. mail), og svaret går gennem de samme kontroller. Modellen er Sonnet (besluttet 18. december 2026). Består svaret heller ikke, oprettes intet: mailen bliver ulæst i spuling@, og Jesper får én mail pr. rekvisition med årsagen i klart sprog (fx "Kan ikke se, hvem kunden er: afsenderen er ikke på kundelisten") og rekvisitionen vedhæftet. Det samme sker, hvis Claude er nede eller over loftet. I testperioden går de mails til Daniel. Mangler kun lejertelefon eller lejernavn, oprettes sagen alligevel med en note om, hvad der mangler (krav R10 fra mødet). I piloten bliver alt til kladder, som et menneske godkender. Et nyt format får sin egen regel, som Claude Code skriver ud fra et eksempel. Appen logger ikke ind på AI-tjenester gennem en browser, fordi det er forbudt efter vilkårene og ustabilt. Prototype: `kode/mail-regler.py` (porteret til `src/mail/rules/`).
 
 > Kopi af projektdokumentet `agent-viden/rekvisition-til-sag.md` i claude.ai-projektet HDJKE pr. 22. december 2026. Ret begge steder, eller lad repoet være den gældende kilde fra nu af.
 
@@ -38,7 +38,7 @@ Endnu ikke set, men store i Minuba: **BOSERA** (41 rensesager, rekv.nr. 10xxxx),
 
 ## 3. Kunder (fast liste, ikke søgning)
 
-Minubas API kan ikke søge kunder på navn. Brug denne liste og udvid den ved hver ny afsender.
+Minubas API kan ikke søge kunder på navn. Brug denne liste og udvid den ved hver ny kunde. Afsenderen er kun en hjælp: rekvisitionens indhold afgør, hvem kunden er (23. december 2026).
 
 | Afsender | Minuba-kunde | Kunde-id | Rekv.nr.-mønster |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ Minubas API kan ikke søge kunder på navn. Brug denne liste og udvid den ved hv
 Regler:
 - **Fakturamodtageren vinder over brevhovedet.** AB administrerer andre foreninger; feltet "Faktura skal stiles" afgør kunden.
 - **Dubletter i Minuba:** Arbejdernes Boligforening findes også som en gammel kunde (134ef940-…, 2 fakturaer fra 2020). TDC findes i 6 varianter; HDJ bruger "TDC A/S". Vælg altid id'et fra listen.
-- Opret aldrig en ny erhvervskunde automatisk. Ukendt afsender går i tjek-køen.
+- Opret aldrig en ny erhvervskunde automatisk. En kunde, appen ikke kender, læses af Claude og slås op i Minuba. Ét sikkert match giver en kladde med note, ellers afgør et menneske det (ændret 23. december 2026).
 
 ## 4. Udtræksskema
 
@@ -148,6 +148,7 @@ Testkunde: "TEST Daniel Broe (API-test)", kundenr. 487, id 1DBB9D11-CD39-4180-98
 - `POST Order` tager også `deliveryAddressId`, `departmentId`, `reqno`, `theirref`, `description`, `responsibleId` og `userId` (tildelt), så `POST Order/User` er ikke nødvendig. Prisgrundlaget bliver EXPENSELINES af sig selv.
 - Med `include=employees` står ansvarlig i `responsibleId` og de tildelte i `resources`. `responsibleEmployeeId` er et andet id.
 - Id'er kommer med skiftende store og små bogstaver. Sammenlign uden forskel.
+- `GET Client` ignorerer filtre på navn, søgetekst og mail (testet 23. december 2026). Hele listen (8.814 kunder) kan hentes med `limit=1000` og `start` i ni kald. Kundens mailadresse står på kontaktadressen og mangler ofte.
 - `GET Address` filtrerer på `clientId` og `id`, men ikke på postnummer eller type. `GET File?orderId=` svarer med listen i feltet `file`.
 - Ordretypens navn står i feltet `desciptionList` (stavet sådan).
 - Ingen webhooks og intet kald, der sender en faktura på mail. Polling på `updatedAfter`.
