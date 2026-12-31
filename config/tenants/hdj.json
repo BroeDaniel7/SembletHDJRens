@@ -92,7 +92,7 @@
   "brugere": {
     "daniel": { "minubaId": "90B0596C-9B79-4D5C-8405-6454B0923EFC", "mail": "daniel@hdjke.dk" },
     "henrik": { "minubaId": "E3966D59-E736-4674-9EE2-B57C173231F9" },
-    "jesper": { "minubaId": "BBCED506-9B42-400B-98DC-DC7F9E56ECAD", "mail": "jesper@hdjke.dk" }
+    "jesper": { "minubaId": "BBCED506-9B42-400B-98DC-DC7F9E56ECAD", "mail": "jesper@hdjke.dk", "kopiTil": "daniel" }
   },
   "tildeling": { "ansvarlig": "daniel", "tildelt": "daniel" },
   "manuelBehandlingTil": "daniel",

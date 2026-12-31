@@ -249,6 +249,21 @@ describe("indsæt i Claude", () => {
   });
 });
 
+describe("Jespers mails", () => {
+  it("har altid Daniel som Cc, og Daniels egne har ingen kopi", async () => {
+    const modtagere = async (til: string) => {
+      await db.query("truncate mails, beskeder, driftsfejl");
+      const { k, g, sendt } = opsaet();
+      g.mails = [ukendtMail()];
+      await koer({ ...k, tenant: { ...grund, claudeReserve: false, nyKundeTil: [til], manuelBehandlingTil: til } });
+      const adresser = (l: Raekke[] = []) => l.map((x) => x.emailAddress.address);
+      return sendt().map((x) => [adresser(x.toRecipients), adresser(x.ccRecipients)]);
+    };
+    expect(await modtagere("jesper")).toEqual([[["jesper@hdjke.dk"], ["daniel@hdjke.dk"]]]);
+    expect(await modtagere("daniel")).toEqual([[["daniel@hdjke.dk"], []]]);
+  });
+});
+
 describe("en kunde, som kun Minuba kender", () => {
   const medSvar = (over: Partial<ClaudeSvar> = {}) => ({ spoerg: async (): Promise<ReserveSvar> => ({ status: "svar", svar: { ...SVAR, ...over } }) });
 

@@ -333,12 +333,20 @@ class Dispatcher {
     return sag;
   }
 
+  /** Kopi til dem, der følger med i en modtagers mails (kopiTil i kundeopsætningen). */
+  private async medKopi(mail: NyMail): Promise<NyMail> {
+    const { tenant, minuba } = this.k;
+    const modtagere = [...mail.til, ...(mail.cc ?? [])].map((a) => a.toLowerCase());
+    const navne = Object.values(tenant.brugere).flatMap((b) => (b.kopiTil && b.mail && modtagere.includes(b.mail.toLowerCase()) ? [b.kopiTil] : []));
+    return navne.length ? { ...mail, cc: [...(mail.cc ?? []), ...(await Promise.all(navne.map((n) => brugerMail(minuba, tenant, n))))] } : mail;
+  }
+
   /** Sender højst én gang pr. nøgle og slags. Er det uvist, om mailen kom afsted, sendes den ikke igen. */
   private async send(noegle: string, slags: string, lav: () => Promise<NyMail>): Promise<void> {
     const { lager, graph } = this.k;
     if (!(await lager.reserverBesked(noegle, slags))) return;
     try {
-      const mail = await lav();
+      const mail = await this.medKopi(await lav());
       await sendMail(graph, lager.tilstand === "test" ? somTest(mail, slags) : mail);
     } catch (e) {
       const uvist = e instanceof GraphFejl && e.uvist;

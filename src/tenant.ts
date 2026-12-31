@@ -17,7 +17,12 @@ const Kunde = z.object({
 
 const Ordretype = z.object({ navn: z.string(), id: z.string(), ord: z.array(z.string()) });
 
-const Bruger = z.object({ minubaId: z.string(), mail: z.string().optional() });
+const Bruger = z.object({
+  minubaId: z.string(),
+  mail: z.string().optional(),
+  /** Brugeren her får kopi af alle mails, appen sender til denne bruger. Kræver en fast mail. */
+  kopiTil: z.string().optional(),
+});
 
 export const TenantConfig = z.object({
   tenant: z.string(),

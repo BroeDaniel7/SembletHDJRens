@@ -78,7 +78,7 @@ Regler:
 
 | Felt | Regel |
 | --- | --- |
-| Overskrift | Ved oprettelse kendes udførelsesdatoen ikke: brug arbejdsadressen. HDJ navngiver i dag rensesager efter udførelsesdatoen "dd/mm-yy" (267 af 289), fordi de oprettes efter jobbet. SAB-sager navngives efter problem eller adresse. Endelig regel aftales med Jesper |
+| Overskrift | Ved oprettelse kendes udførelsesdatoen ikke: brug arbejdsadressen. HDJ navngiver i dag rensesager efter udførelsesdatoen "dd/mm-yy" (267 af 289), fordi de oprettes efter jobbet. SAB-sager navngives efter problem eller adresse. Adressen gælder, til andet er aftalt (Daniel, 31. december) |
 | Ordretype | Forslag efter afsnit 8. Montøren kan rette den |
 | Afdeling | Spul Og Rens (2F103D5D-3B82-4B93-85F1-D7E784B61B51) |
 | Rekv.nr. (`reqno`) | Som på rekvisitionen. Barfoed: nummer + viceværtens initialer, som HDJ gør |

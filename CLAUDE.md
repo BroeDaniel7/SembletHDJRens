@@ -264,15 +264,15 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 **Før drift** (Daniel, 31. december: kun de to første må være tilbage efter end-to-end-testen):
 1. Claude API-nøgle, og `claudeViaMail` fjernes.
-2. De rigtige personer, tidligst efter demoen 8. januar (Daniel, 31. december). Henrik bliver ansvarlig og udførende og flytter selv sagen fra kladde til i gang. Mails om tvivl og nye kunder går til Jesper. Indtil da går alt til Daniel. I `config/tenants/hdj.json`: `tildeling`, `manuelBehandlingTil` og `nyKundeTil`.
+2. De rigtige personer, tidligst efter demoen 8. januar (Daniel, 31. december). Henrik bliver ansvarlig og udførende og flytter selv sagen fra kladde til i gang. Mails om tvivl og nye kunder går til Jesper, og Daniel er altid Cc på Jespers mails (`kopiTil` under `brugere`). Indtil da går alt til Daniel. I `config/tenants/hdj.json`: `tildeling`, `manuelBehandlingTil` og `nyKundeTil`.
 3. Skift til `MODE=kladde`. Sæt `START_FRA` til dagen, og ryd indbakken for mails, kontoret allerede har klaret.
 
 - **Rekvisitionerne kommer ikke i spuling@ endnu.** Kontoret sørger for det og for at holde øje med postkassen (Daniel, 31. december). 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand er sagerne kun testkladder, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
-- Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
+- Ordrens overskrift er arbejdsadressen, til andet er aftalt. Måske senere adresse og oprettelsesdato (Daniel, 31. december).
 - Minuba sender ikke noget til kunden, når en sag godkendes (oplyst af Daniel 31. december). Appen godkender stadig ikke selv.
 - Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.
 - Formater, der ikke er set endnu: BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
-- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Åbent: om der skal ligge en skriftlig databehandleraftale før drift.
+- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Med API-nøglen er databehandleraftalen en del af Anthropics erhvervsvilkår. Den dækker ikke et privat Pro-abonnement, så rigtige lejerdata skal ikke sættes ind der.
 - **Eksempler** med lejerdata i `EKSEMPEL_MAPPE` bruges, når Daniel med mellemrum udvider reglerne, og slettes, når reglerne er opdateret (Daniel, 31. december).
 - Appen bliver ved med at bruge Daniels login til Microsoft og Minuba. Det bruges kun til appen (Daniel, 31. december).
 - Gratisplanen i Supabase pauser projekter ved inaktivitet. Ikke et problem, når driften er flyttet.
