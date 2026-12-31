@@ -9,91 +9,9 @@ import { laesMedRegler } from "../src/mail/laes.js";
 import { kontroller } from "../src/mail/kontrol.js";
 import type { MailInput } from "../src/mail/types.js";
 import { loadTenant } from "../src/tenant.js";
+import { bilag, FalskGraph, mail, PDF, svar, type Raekke } from "./falske.js";
 
 const tenant = loadTenant("config/tenants/hdj.json");
-const POSTKASSE = "/users/spuling%40hdjke.dk";
-const PDF = new TextEncoder().encode("%PDF-1.4");
-type Raekke = Record<string, any>;
-
-const svar = (data: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(data), { status, headers });
-
-/** Efterligner de dele af Microsoft Graph, adapteren bruger. */
-class FalskGraph {
-  mapper: Raekke[] = [
-    { id: "IND", displayName: "Inbox" },
-    { id: "BEH", displayName: "Behandlet" },
-  ];
-  mails: Raekke[] = [];
-  kald: { metode: string; sti: string; url: URL; body: any; headers: Record<string, string> }[] = [];
-  greb: (metode: string, sti: string) => Response | undefined = () => undefined;
-  sideStoerrelse = 1000;
-
-  aendringer = () => this.kald.filter((k) => k.metode !== "GET");
-
-  fetch = (async (input: string, init: RequestInit) => {
-    const url = new URL(input);
-    const sti = url.pathname.replace("/v1.0", "").replace(POSTKASSE, "");
-    const metode = init.method!;
-    const body = init.body ? JSON.parse(String(init.body)) : undefined;
-    this.kald.push({ metode, sti, url, body, headers: init.headers as Record<string, string> });
-    return this.greb(metode, sti) ?? this.rute(metode, sti, url, body);
-  }) as unknown as typeof fetch;
-
-  private liste(url: URL, alle: Raekke[]): Response {
-    const fra = Number(url.searchParams.get("$skip") ?? 0);
-    const naeste = new URL(url);
-    naeste.searchParams.set("$skip", String(fra + this.sideStoerrelse));
-    return svar({ value: alle.slice(fra, fra + this.sideStoerrelse), ...(fra + this.sideStoerrelse < alle.length ? { "@odata.nextLink": naeste.href } : {}) });
-  }
-
-  private rute(metode: string, sti: string, url: URL, body: any): Response {
-    if (sti === "/me/sendMail") return new Response(null, { status: 202 });
-    if (sti === "/mailFolders") return this.liste(url, this.mapper);
-    if (sti === "/mailFolders/inbox") return svar({ id: "IND" });
-    let m = /^\/mailFolders\/([^/]+)\/messages$/.exec(sti);
-    if (m) return this.liste(url, this.mails.filter((x) => x.parentFolderId === (m![1] === "inbox" ? "IND" : m![1])));
-    if (sti === "/messages") {
-      const noegle = /^internetMessageId eq '(.*)'$/.exec(url.searchParams.get("$filter")!)![1]!.replace(/''/g, "'");
-      return this.liste(url, this.mails.filter((x) => x.internetMessageId === noegle));
-    }
-    m = /^\/messages\/([^/]+)(.*)$/.exec(sti);
-    const mail = this.mails.find((x) => x.id === decodeURIComponent(m?.[1] ?? ""));
-    if (!m || !mail) return svar({ error: { code: "ErrorItemNotFound", message: "hemmeligt indhold" } }, 404);
-    if (metode === "PATCH") return svar(Object.assign(mail, body));
-    if (m[2] === "/move") {
-      // Som i Exchange: mailen får et nyt id i den nye mappe.
-      Object.assign(mail, { id: `${mail.id}-flyttet`, parentFolderId: body.destinationId });
-      return svar(mail, 201);
-    }
-    if (m[2] === "/attachments") return this.liste(url, mail.bilag.map(({ indhold: _, ...v }: Raekke) => v));
-    const bilag = mail.bilag.find((v: Raekke) => m![2] === `/attachments/${v.id}/$value`);
-    return new Response(bilag.indhold);
-  }
-}
-
-let nr = 0;
-const bilag = (v: Raekke = {}): Raekke => ({
-  "@odata.type": "#microsoft.graph.fileAttachment",
-  id: `V${++nr}`,
-  name: "rekvisition.pdf",
-  contentType: "application/pdf",
-  size: 50_000,
-  isInline: false,
-  indhold: PDF,
-  ...v,
-});
-const mail = (m: Raekke = {}): Raekke => ({
-  id: `M${++nr}`,
-  internetMessageId: `<${nr}@example.com>`,
-  subject: "Emne",
-  from: { emailAddress: { name: "Navn", address: "x@abodense.dk" } },
-  receivedDateTime: "2026-12-22T09:00:00Z",
-  isRead: false,
-  body: { contentType: "text", content: "Tekst" },
-  parentFolderId: "IND",
-  bilag: [],
-  ...m,
-});
 
 function opsaet(tilstand: GraphTilstand = "skriv") {
   const m = new FalskGraph();
@@ -113,7 +31,7 @@ function opsaet(tilstand: GraphTilstand = "skriv") {
 }
 async function hent(g: GraphKlient, valg: HentValg = {}): Promise<HentetMail[]> {
   const ud = [];
-  for await (const x of hentMails(g, { pdfTekst: async () => "tekst", ...valg })) ud.push(x);
+  for await (const x of hentMails(g, { pdfTekst: async () => "tekst", ocrTekst: async () => ({ tekst: "Læst", kontrol: "Laest" }), ...valg })) ud.push(x);
   return ud;
 }
 const fixture = (navn: string): MailInput => JSON.parse(readFileSync(`fixtures/mail/${navn}.json`, "utf8"));
@@ -202,6 +120,41 @@ describe("hent mails", () => {
       ["skaerm.png", "image/png"],
     ]);
     expect(x!.udeladt).toEqual(["ark.xlsx", "videresendt mail"]);
+    expect(x!.input.attachments[1]).toMatchObject({ text: "Læst", kontrolTekst: "Laest" });
+  });
+
+  it("springer store logoer i signaturen over, men ikke skærmbilleder", async () => {
+    const { m, g } = opsaet();
+    const png = (bredde: number, hoejde: number) => {
+      const b = Buffer.alloc(24);
+      b.writeUInt32BE(0x89504e47, 0);
+      b.writeUInt32BE(bredde, 16);
+      b.writeUInt32BE(hoejde, 20);
+      return new Uint8Array(b);
+    };
+    const jpeg = (bredde: number, hoejde: number) =>
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, hoejde >> 8, hoejde & 255, bredde >> 8, bredde & 255, 1, 1, 0x11, 0]);
+    const billede = (name: string, contentType: string, indhold: Uint8Array, isInline = true) => bilag({ name, contentType, isInline, size: 90_000, indhold });
+    m.mails = [
+      mail({
+        bilag: [
+          billede("logo.png", "image/png", png(614, 136)),
+          billede("logo.jpg", "image/jpeg", jpeg(400, 200)),
+          billede("skaerm.jpg", "image/jpeg", jpeg(750, 1334)),
+          billede("vedhaeftet.png", "image/png", png(614, 136), false),
+        ],
+      }),
+    ];
+    expect((await hent(g))[0]!.filer.map((f) => f.navn)).toEqual(["skaerm.jpg", "vedhaeftet.png"]);
+  });
+
+  it("et ulæseligt billede stopper ikke mailen, men et manglende program eller sprog gør", async () => {
+    const { m, g } = opsaet();
+    m.mails = [mail({ bilag: [bilag({ name: "a.png", contentType: "image/png", indhold: new Uint8Array([1]) })] })];
+    const fejl = (e: object) => ({ ocrTekst: async () => Promise.reject(Object.assign(new Error(), e)) });
+    expect((await hent(g, fejl({ code: 1, stderr: "Error during processing" })))[0]!.input.attachments[0]!.text).toBeUndefined();
+    await expect(hent(g, fejl({ code: "ENOENT" }))).rejects.toThrow(/tesseract er ikke installeret/);
+    await expect(hent(g, fejl({ code: 1, stderr: "Error opening data file ./dan.traineddata" }))).rejects.toThrow(/mangler sproget/);
   });
 
   it("en ødelagt PDF stopper ikke de andre mails, men et manglende program gør", async () => {

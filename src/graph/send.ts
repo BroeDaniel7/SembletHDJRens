@@ -10,6 +10,8 @@ export interface NyMail {
   emne: string;
   tekst: string;
   filer?: readonly Fil[];
+  /** Hvor et svar på mailen skal lande. Uden: hos afsenderen. */
+  svarTil?: string;
   /** Kun til loggen. */
   ordrenr?: number;
 }
@@ -25,7 +27,7 @@ export async function sendMail(g: GraphKlient, mail: NyMail): Promise<void> {
   const til = unikke(mail.til);
   const cc = unikke(mail.cc ?? [], til);
   if (!til.length) throw new Error("Mailen har ingen modtager");
-  const fremmede = [...til, ...cc].filter((a) => !g.o.egneDomaener.some((d) => /^[^@\s]+@[^@\s]+$/.test(a) && a.endsWith(`@${d.toLowerCase()}`)));
+  const fremmede = [...til, ...cc, ...unikke([mail.svarTil ?? ""])].filter((a) => !g.o.egneDomaener.some((d) => /^[^@\s]+@[^@\s]+$/.test(a) && a.endsWith(`@${d.toLowerCase()}`)));
   if (fremmede.length) throw new Error(`Der må ikke sendes mails til ${fremmede.join(", ")}`);
 
   const med: Fil[] = [];
@@ -54,6 +56,7 @@ export async function sendMail(g: GraphKlient, mail: NyMail): Promise<void> {
           body: { contentType: "Text", content: tekst },
           toRecipients: til.map(modtager),
           ccRecipients: cc.map(modtager),
+          ...(mail.svarTil ? { replyTo: [modtager(mail.svarTil)] } : {}),
           attachments: med.map((f) => ({
             "@odata.type": "#microsoft.graph.fileAttachment",
             name: f.navn,

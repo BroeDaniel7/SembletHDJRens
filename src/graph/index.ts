@@ -8,6 +8,7 @@ export { GraphFejl, GraphKlient, type GraphLog, type GraphTilstand } from "./kli
 export { hentMails, markerBehandlet, type HentetMail } from "./postkasse.js";
 export { sendMail, type NyMail } from "./send.js";
 export { nySagMail, type NySag } from "./besked.js";
+export { manuelMail, type ManuelSag } from "./manuel.js";
 
 /** Klient ud fra miljøvariablerne i .env. Er tilstanden ikke valgt, ændres og sendes intet. */
 export function graphFraMiljoe(

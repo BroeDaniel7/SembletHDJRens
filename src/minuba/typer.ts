@@ -14,9 +14,19 @@ export const MinubaAdresse = z.object({
   city: tekst,
   att: tekst,
   cellPhone: tekst,
+  email: tekst,
   deleted: z.boolean().nullish(),
 });
 export type MinubaAdresse = z.infer<typeof MinubaAdresse>;
+
+export const MinubaKunde = z.object({
+  id: z.string(),
+  name: tekst,
+  clientNumber: z.union([z.string(), z.number()]).nullish(),
+  lastUsedContactAddressId: tekst,
+  deleted: z.boolean().nullish(),
+});
+export type MinubaKunde = z.infer<typeof MinubaKunde>;
 
 export const MinubaOrdre = z.object({
   id: z.string(),
@@ -32,6 +42,8 @@ export const MinubaOrdre = z.object({
   priceBasis: tekst,
   contactAddressId: tekst,
   deliveryAddressId: tekst,
+  /** Kun med include=addresses. */
+  deliveryAddress: MinubaAdresse.nullish(),
   /** Kun med include=employees. */
   responsibleId: tekst,
   /** De tildelte. Kun med include=employees. */

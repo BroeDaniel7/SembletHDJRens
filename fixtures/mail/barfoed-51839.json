@@ -1,0 +1,19 @@
+{
+  "from": "Jim Test <jt@barfoedgroup.dk>",
+  "subject": "Delvis stoppet faldstamme.",
+  "body": "Hej\n\nRekvisition nr. 51839\n\nMed venlig hilsen\nJim Test\nBarfoed Group\n",
+  "attachments": [
+    {
+      "filename": "image001.jpg",
+      "contentType": "image/jpeg",
+      "text": "il) TDC 5G 10.32 181% Ææ\n\nLejerinfo: 99-000-0001-01\n\nLejer 1\nNavn Åse Prøve\nAdresse Testergade 51, lejl. 4\nPostnr./By 5000 Odense C\nEmail aseprøvelæxample.com\nMobiltelefon 20 00 00 04\n\nDirekte telefon 20 00 00 04\n",
+      "kontrolTekst": "al TDC 5G 10.32 731% a\n\nLejerinfo: 99-000-0001-01\n\nLejer 1\nNavn Ase Prove\nAdresse Testergade 51, lejl. 4\nPostnr./By 5000 Odense C\nEmail aseprove1@example.com\nMobiltelefon 20 00 00 04\n\nDirekte telefon 20 00 00 04\n"
+    },
+    {
+      "filename": "image002.jpg",
+      "contentType": "image/jpeg",
+      "text": "& \"stoppet vask' påbegyndt nu\nOpgaven 'stoppet vask' er påbegyndt\nKartotek: 99-000-0001-01 O\n\nÅse Prøve\nTestergade 51, lejl. 4, 5000 Odense C\n\nEmne\nstoppet vask\n\nNotificér lejeren om kommende\n\nhændelser på opgaven Nej\n\nLejer må se opgaven Nej\n\nLokation\n\nTestergade 51, lejl. 4, 5000 Odense C\n\nBeskrivelse\n\nBeskrivelse\n\nvasken i køkkenet er stoppet lejer har renset\nhvad de kan det er længere ned\n\nTildeling af opgave\n\ne O\n\nOPGAVEINFO KOMMENTARER HÆNDELSER\n",
+      "kontrolTekst": "Z 'stoppet vask' pabegyndt nu\nKartotek: 99-000-0001-01 @\n\nAse Prove\nTestergade 51, lejl. 4, 5000 Odense C\n\nEmne\nstoppet vask\n\nNotificér lejeren om kommende\n\nheendelser pa opgaven Ne}\n\nLejer ma se opgaven Nej\n\nLokation\n\nTestergade 51, lejl. 4, 5000 Odense C\n\nBeskrivelse\n\nBeskrivelse\n\nvasken i kokkenet er stoppet lejer har renset\nhvad de kan det er laengere ned\n\nTildeling af opgave\n\ne Oo\n\nOPGAVEINFO KOMMENTARER HAENDELSER\n"
+    }
+  ]
+}

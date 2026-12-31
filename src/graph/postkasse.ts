@@ -1,12 +1,14 @@
 import { z } from "zod";
 import type { Fil } from "../fil.js";
-import { pdfTekst } from "../mail/pdf.js";
-import type { MailInput } from "../mail/types.js";
+import { billedMaal, ocrTekst, pdfTekst } from "../mail/pdf.js";
+import type { MailAttachment, MailInput } from "../mail/types.js";
 import { GraphFejl, type GraphKlient } from "./klient.js";
 
 export const BEHANDLET = "Behandlet";
 /** Mindre billeder inde i mailteksten er logoer og ikoner fra signaturen, ikke skærmbilleder. */
 const MINDSTE_INDLEJREDE_BILLEDE = 20_000;
+/** Logoer og reklamer i signaturer kan fylde mange KB, men er lave. Et skærmbillede er højere. */
+const MINDSTE_SIDE = 250;
 
 const Mappe = z.object({ id: z.string(), displayName: z.string() });
 const Besked = z.object({
@@ -33,7 +35,7 @@ export interface HentetMail {
   internetMessageId: string;
   modtaget: string;
   laest: boolean;
-  /** Det, læsereglerne får: tekst og PDF'ernes tekstlag. */
+  /** Det, læsereglerne får: tekst, PDF'ernes tekstlag og OCR af billederne. */
   input: MailInput;
   /** PDF'er og billeder, der skal vedhæftes sagen. */
   filer: Fil[];
@@ -70,6 +72,8 @@ async function hentFiler(g: GraphKlient, id: string): Promise<Pick<HentetMail, "
     }
     if (v.isInline && v.size < MINDSTE_INDLEJREDE_BILLEDE && v.contentType?.startsWith("image/")) continue;
     const indhold = await g.bytes(`${sti}/${encodeURIComponent(v.id)}/$value`);
+    const maal = v.isInline ? billedMaal(indhold) : null;
+    if (maal && Math.min(maal.bredde, maal.hoejde) < MINDSTE_SIDE) continue;
     const fil = { navn, contentType: filtype(v.contentType ?? "application/octet-stream", indhold), indhold };
     if (erPdf(fil) || fil.contentType.startsWith("image/")) filer.push(fil);
     else udeladt.push(navn);
@@ -89,6 +93,19 @@ async function laesPdf(fil: Fil, laes: typeof pdfTekst): Promise<string | undefi
   }
 }
 
+/** Billedets tekst, eller ingen, når det ikke kan læses. */
+async function laesBillede(fil: Fil, laes: typeof ocrTekst): Promise<Pick<MailAttachment, "text" | "kontrolTekst">> {
+  try {
+    const { tekst, kontrol } = await laes(fil.indhold);
+    return tekst.trim() ? { text: tekst, kontrolTekst: kontrol } : {};
+  } catch (e) {
+    const { code, stderr } = e as { code?: unknown; stderr?: unknown };
+    if (code === "ENOENT") throw new Error("tesseract er ikke installeret", { cause: e });
+    if (/traineddata|couldn't load any languages/i.test(String(stderr))) throw new Error("Tesseract mangler sproget dan eller eng (se TESSDATA_DIR)", { cause: e });
+    return {};
+  }
+}
+
 export interface HentValg {
   /** Navnet på en mappe i roden. Uden: indbakken. */
   mappe?: string;
@@ -97,6 +114,7 @@ export interface HentValg {
   /** Spring mails over, der allerede er behandlet, før vedhæftningerne hentes. */
   springOver?: (internetMessageId: string) => boolean | Promise<boolean>;
   pdfTekst?: typeof pdfTekst;
+  ocrTekst?: typeof ocrTekst;
 }
 
 /**
@@ -115,9 +133,10 @@ export async function* hentMails(g: GraphKlient, valg: HentValg = {}): AsyncGene
   for (const b of beskeder) {
     if (await valg.springOver?.(b.internetMessageId)) continue;
     const { filer, udeladt } = await hentFiler(g, b.id);
-    const attachments = [];
+    const attachments: MailAttachment[] = [];
     for (const f of filer) {
-      attachments.push({ filename: f.navn, contentType: f.contentType, text: erPdf(f) ? await laesPdf(f, valg.pdfTekst ?? pdfTekst) : undefined });
+      const tekst = erPdf(f) ? { text: await laesPdf(f, valg.pdfTekst ?? pdfTekst) } : await laesBillede(f, valg.ocrTekst ?? ocrTekst);
+      attachments.push({ filename: f.navn, contentType: f.contentType, ...tekst });
     }
     const fra = b.from?.emailAddress;
     yield {

@@ -10,6 +10,8 @@ Hvert 15. minut hentes nye mails fra den fælles postkasse. Tre lag:
 2. **Kontroller** (`src/mail/kontrol.ts`) godkender kun, når kunde, rekv.nr., adresse og opgave er sikre.
 3. **Reserve og menneske:** ikke sikker → Claude Sonnet (ét kald, fast skema, samme kontroller) → ellers mail om manuel behandling.
 
+Dispatcheren (`src/worker/`) binder det sammen. `npm run proev` kører den én gang på testkunden.
+
 Det kundespecifikke er data: `config/tenants/<kunde>.json`.
 
 ## Kom i gang

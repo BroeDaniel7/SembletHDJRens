@@ -63,6 +63,13 @@ export function isoDato(s: string | null | undefined): string | null {
   return null;
 }
 
+/** Kodeord i mails gentages aldrig. */
+export const udenKodeord = (tekst: string): string =>
+  tekst
+    .split("\n")
+    .map((l) => (/kodeord|adgangskode|password|passwd/i.test(l) ? "[linje med kodeord er fjernet]" : l))
+    .join("\n");
+
 /** Afsenderens mailadresse uden navn: "Navn <a@b.dk>" -> "a@b.dk". */
 export function mailAdresse(s: string): string {
   const m = /<([^>]+)>/.exec(s);

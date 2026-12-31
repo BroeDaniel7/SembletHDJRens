@@ -1,9 +1,9 @@
 import type { KontrolResultat } from "../mail/kontrol.js";
 import type { Udtraek } from "../mail/types.js";
 import type { Fil } from "../fil.js";
-import type { TenantConfig } from "../tenant.js";
+import type { Kunde, TenantConfig } from "../tenant.js";
 import { findEllerOpretAdresse, helAdresse } from "./adresse.js";
-import { findDublet } from "./dublet.js";
+import { findDublet, findMuligDublet } from "./dublet.js";
 import { MinubaFejl, type MinubaKlient } from "./klient.js";
 import { MinubaFil, MinubaOrdre, sammeId } from "./typer.js";
 
@@ -15,11 +15,15 @@ export interface SagInput {
   kontrol: KontrolResultat;
   /** Rekvisitionen: original-PDF og billeder fra mailen. */
   filer: Fil[];
+  /** Kunden, når den er fundet i Minuba og ikke er på kundelisten. */
+  kunde?: Kunde;
 }
 
 export type SagResultat =
   | { status: "oprettet"; ordreId: string; ordrenr: number }
   | { status: "dublet"; ordreId: string; ordrenr: number; tilstand: string }
+  /** Rekvisitionen har intet nummer, og kunden har en ny ordre på samme adresse. Der er ikke oprettet noget. */
+  | { status: "mulig_dublet"; ordreId: string; ordrenr: number; tilstand: string }
   | { status: "toer" };
 
 /** Ordren er oprettet, men et senere trin fejlede. Fortsæt med faerdiggoerSag og samme ordreId, ikke med opretSag. */
@@ -52,16 +56,19 @@ export function beskrivelse(u: Udtraek, k: Pick<KontrolResultat, "noter" | "akut
 
 interface Plan {
   kunde: { minubaId: string; navn: string; kontaktAdresseId: string };
-  felter: { name: string; clientId: string; orderTypeId: string; departmentId: string; reqno: string; theirref: string | null; description: string };
+  felter: { name: string; clientId: string; orderTypeId: string; departmentId: string; reqno: string | null; theirref: string | null; description: string };
   ansvarligId: string;
   tildeltId: string;
 }
 
 /** Alt, der kan afgøres uden Minuba. Fejler her, før noget er oprettet. */
-function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kontrol: k }: SagInput) {
+function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kontrol: k, kunde: fundet }: SagInput) {
   if (!k.sikker) throw new Error("Sagen er ikke godkendt af kontrollerne og må ikke oprettes");
-  const kunde = tenant.kunder.find((x) => x.noegle === u.kundeNoegle);
-  if (!kunde || !u.rekvNr || !u.adresse) throw new Error("Kunde, rekvisitionsnummer eller adresse mangler");
+  const kunde = fundet ?? tenant.kunder.find((x) => x.noegle === u.kundeNoegle);
+  const rekvNr = u.rekvNr?.trim() || null;
+  const paaListen = tenant.kunder.some((x) => x.noegle === kunde?.noegle);
+  // Kun en kunde uden for listen må mangle nummeret, for der kendes kundens nummermønster ikke.
+  if (!kunde || !u.adresse || (paaListen && !rekvNr)) throw new Error("Kunde, rekvisitionsnummer eller adresse mangler");
   const test = klient.tilstand === "testkunde";
   const maal = test ? tenant.testkunde : kunde;
   if (!maal.kontaktAdresseId) throw new Error(`${maal.navn} har ingen kontaktadresse i kundeopsætningen`);
@@ -77,21 +84,23 @@ function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kont
       clientId: maal.minubaId,
       orderTypeId: k.ordretype.id,
       departmentId: tenant.afdelingId,
-      reqno: u.rekvNr.trim(),
+      reqno: rekvNr,
       theirref: u.bestiltAf,
       description: beskrivelse(u, k),
     },
     ansvarligId: bruger(tenant.tildeling.ansvarlig),
     tildeltId: bruger(tenant.tildeling.tildelt),
   };
-  return { plan, kunde, rekvNr: plan.felter.reqno };
+  return { plan, kunde, rekvNr, adresse: u.adresse };
 }
 
 /** Dubletkontrol, adresse, kladde, kontrol af felterne og vedhæftning. Godkender aldrig sagen. */
 export async function opretSag(klient: MinubaKlient, tenant: TenantConfig, input: SagInput, nu: Date = new Date()): Promise<SagResultat> {
-  const { plan, kunde, rekvNr } = planlaeg(klient, tenant, input);
-  const dublet = await findDublet(klient, tenant, kunde, rekvNr, input.udtraek.rekvDato, nu);
-  if (dublet) return { status: "dublet", ordreId: dublet.id, ordrenr: dublet.orderNumber, tilstand: dublet.state };
+  const { plan, kunde, rekvNr, adresse: sted } = planlaeg(klient, tenant, input);
+  // Et nummer uden cifre kan ikke sammenlignes, så det tæller som intet nummer.
+  const medNummer = rekvNr !== null && /\d/.test(rekvNr);
+  const dublet = medNummer ? await findDublet(klient, tenant, kunde, rekvNr, input.udtraek.rekvDato, nu) : await findMuligDublet(klient, plan.kunde.minubaId, sted, nu);
+  if (dublet) return { status: medNummer ? "dublet" : "mulig_dublet", ordreId: dublet.id, ordrenr: dublet.orderNumber, tilstand: dublet.state };
 
   const adresse = await findEllerOpretAdresse(klient, plan.kunde, input.udtraek);
   const ordreId = await klient.opret("Order", {
@@ -155,12 +164,13 @@ function findAfvigelser(o: MinubaOrdre, plan: Plan, tenant: TenantConfig): strin
   return Object.keys(ok).filter((k) => !ok[k]);
 }
 
-/** Navn og størrelse skal passe. To filer med samme navn og størrelse kræver to filer i Minuba. */
+/** Navn og størrelse skal passe. Minuba komprimerer billeder (set 25. december 2026), så af dem kræves kun, at filen ikke er tom. To filer med samme navn og størrelse kræver to filer i Minuba. */
 async function manglendeFiler(klient: MinubaKlient, ordreId: string, filer: Fil[]): Promise<Fil[]> {
   if (!filer.length) return [];
   const iMinuba = await klient.hentAlle("File", "file", MinubaFil, { orderId: ordreId });
   return filer.filter((f) => {
-    const i = iMinuba.findIndex((m) => m.name === f.navn && (m.size == null || m.size === f.indhold.byteLength));
+    const passer = (size: number) => (f.contentType.startsWith("image/") ? size > 0 : size === f.indhold.byteLength);
+    const i = iMinuba.findIndex((m) => m.name === f.navn && (m.size == null || passer(m.size)));
     if (i < 0) return true;
     iMinuba.splice(i, 1);
     return false;
