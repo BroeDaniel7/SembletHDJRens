@@ -106,11 +106,25 @@ describe("en sikker rekvisition", () => {
     expect(d.m.skrevet("Order")).toHaveLength(1);
   });
 
-  it("i test røres kundernes egne mails ikke, og en videresendt mail lander på testkunden", async () => {
+  it("i test lægges kundernes mails på testkunden, men bliver liggende ulæste til kontoret, og behandles kun én gang", async () => {
+    const { g, m, k, sendt } = opsaet("test");
+    g.mails = [abMail()];
+    await koer(k);
+    await koer(k);
+    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual([grund.testkunde.minubaId.toLowerCase()]);
+    expect(sendt()).toHaveLength(1);
+    expect(sendt()[0].subject).toMatch(/^TEST: Ny rensesag/);
+    expect(sendt()[0].body.content).toMatch(/^Dette er en test/);
+    expect(sendt()[0].toRecipients.map((x: Raekke) => x.emailAddress.address)).toEqual(["daniel@hdjke.dk"]);
+    expect(g.mails[0]).toMatchObject({ parentFolderId: "IND" });
+    expect(g.mails[0]!.isRead).not.toBe(true);
+  });
+
+  it("med kun testafsendere røres kundernes mails ikke, og en videresendt mail lander på testkunden", async () => {
     const { g, m, k, sendt } = opsaet("test");
     const videresendt = abMail({ from: { emailAddress: { address: "Daniel@hdjke.dk" } }, body: { content: "Fra: JH <jh@abodense.dk>\nEmne: x" } });
     g.mails = [abMail(), videresendt];
-    await koer(k);
+    await koer({ ...k, kunTestAfsendere: true });
     expect(m.ordrer).toHaveLength(1);
     expect(m.ordrer[0]!.clientId.toLowerCase()).toBe(grund.testkunde.minubaId.toLowerCase());
     expect(sendt()[0].subject).toMatch(/^TEST: Ny rensesag/);
@@ -337,7 +351,7 @@ it("en testafsender uden for egne domæner kan videresende, også i flere led", 
   const kaede = "From: Test <test@gmail.com>\nFrom: Jesper <jesper@hdjke.dk>\nFra: JH <jh@abodense.dk>\nEmne: x";
   const videresendt = () => abMail({ from: { emailAddress: { address: "test@gmail.com" } }, body: { content: kaede } });
   g.mails = [videresendt()];
-  await koer(k);
+  await koer({ ...k, kunTestAfsendere: true });
   expect(log).toEqual([expect.objectContaining({ handling: "sprunget_over", antal: 1 })]);
   await koer({ ...k, tenant: { ...grund, testAfsendere: ["test@gmail.com"], videresendere: ["test@gmail.com"] } });
   expect(m.ordrer).toHaveLength(1);

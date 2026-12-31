@@ -45,8 +45,8 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning, flytning og beskeder er kørt mod den rigtige postkasse 23. december |
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
 | 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
-| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Kode færdig** 31. december: image, Compose, automatisk opdatering og livstegn, prøvet uden nøgler. Mangler på serveren: hærdning, `.env` med tokens og første start i skygge (`deploy/README.md`) |
-| 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Mangler |
+| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Færdig** 31. december: appen kører på serveren og opdaterer sig selv fra main. Tilstanden er `test` (Daniel, 31. december): alt lægges på testkunden og sendes til Daniel, til HDJ er med i testen |
+| 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Testen kører fra 31. december, men der kommer endnu ingen rigtige rekvisitioner i spuling@ (se Åbne punkter) |
 
 Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
 
@@ -187,7 +187,7 @@ Beslutninger bag:
 
 ### Trin 5: Worker og database: kode færdig
 Sådan virker den:
-- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alt på testkunden, og kun mails sendt eller videresendt af `testAfsendere` eller adresserne i `TEST_AFSENDERE` i `.env`, så kundernes egne mails ikke røres) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
+- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alle mails behandles, men sagerne lægges på testkunden, og beskederne til Daniel begynder med "TEST:". Kundernes egne mails bliver liggende ulæste i indbakken, for kontoret skal stadig oprette den rigtige sag. Mails fra `testAfsendere` og `TEST_AFSENDERE` flyttes til Behandlet. `npm run proev` tager kun mails fra dem) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
 - **Rækkefølge:** opret kladden, send besked, flyt til Behandlet. Hvert trin gemmes, så en afbrudt kørsel fortsætter samme sted uden dobbeltsager og dobbeltbeskeder. En dublet flyttes også til Behandlet.
 - **Mail uden filer** (fx SAB): mailteksten vedhæftes sagen som `rekvisition.txt`. Prøvet mod det rigtige Minuba 31. december.
 - **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, eller kører appen i skygge, kan den ikke sende fejlmails. Så udebliver livstegnet til `ALARM_URL`, og overvågningen giver besked.
@@ -207,7 +207,7 @@ Daniel har 23. december bedt om en vurdering af en side, hvor Daniel og Jesper k
 1. **Kunder som data:** godkend en ny kunde, afsendere, nummermønster og søgeord direkte i appen. Kundelisten flyttes fra JSON til databasen. Det løser de fleste nye kunder.
 2. **Nye formater:** upload et eksempel, og ret felterne til det rigtige. Claude foreslår en regel, som prøves mod alle gemte eksempler. Regler er kode og går gennem tests og godkendelse, ikke direkte i drift.
 
-### Trin 6: Docker, CI og deploy: kode færdig, serveren mangler
+### Trin 6: Docker, CI og deploy: færdig
 Opskriften til serveren står i `deploy/README.md`. Sådan virker det:
 - **Image** (`Dockerfile`): Ubuntu 24.04, fordi Barfoed-reglen er prøvet med dens Tesseract (5.3.4). `dan` hentes fra tessdata_best med kontrol af filens checksum. Kører som en bruger uden rettigheder.
 - **Compose** (`deploy/compose.yml`): worker og Postgres 17. Ingen porte udgives, og databasen har ingen vej til internettet. Tokens og eksempler ligger på volumet `data`.
@@ -218,7 +218,7 @@ Opskriften til serveren står i `deploy/README.md`. Sådan virker det:
 - **Tokens** kopieres direkte til serverens `.env`, aldrig gennem git eller chat. Minuba-tokenet må kun bruges ét sted ad gangen, så prøver på pc'en og arkivfunktionen i Supabase skal have deres eget login eller stoppe.
 
 ### Trin 7: Kontrol
-- Alle tests grønne. Tør-kørsel i skyggetilstand mod spuling@ i 1-2 uger, sammenlignet med det, kontoret opretter. Gennemgang af hemmeligheder, logs og adgang.
+- Alle tests grønne. Kørsel i testtilstand mod spuling@ i 1-2 uger, sammenlignet med det, kontoret opretter. Gennemgang af hemmeligheder, logs og adgang.
 
 ## Integrationer og konti
 
@@ -234,9 +234,16 @@ Kontakter (roller): Jesper Nielsen er direktør hos HDJ og får tvivlssager. Hen
 
 ## Hostinger KVM 2: server og sikkerhed
 
-Status 22. december: KVM 2 er købt, men ikke sat op. Domænet er ikke købt. Opsætningen af serveren hører til en separat opgave, men modul 1 skal kunne deployes på den. Fuld beskrivelse: `docs/arkitektur-kvm2-fuld.md`.
+Status 31. december: serveren er sat op, og modul 1 kører i testtilstand. Domænet er ikke købt. Fuld beskrivelse af planen: `docs/arkitektur-kvm2-fuld.md`.
 
-- **Server:** Hostinger KVM 2, 2 vCPU, 8 GB RAM, 100 GB NVMe, datacenter i Tyskland. Ubuntu 24.04 LTS uden kontrolpanel. Intet grafikkort, så ingen lokal sprogmodel.
+**Sådan står den nu:**
+- Adgang: `ssh deploy@10.66.0.1` gennem WireGuard-tunnelen "semblet" på Daniels pc (server 10.66.0.1, pc 10.66.0.2). Port 22 er lukket for internettet både i Hostingers firewall ("semblet-kun-wireguard") og i UFW. Adgangskoder er slået fra, og root kan kun logge ind med nøgle.
+- `/srv/app` har `compose.yml` og `.env`. Timeren `modul1-opdater` er slået til.
+- Minuba-tokenet bruges nu af serveren. Kør ikke `npm run proev` eller `npm run test:minuba` på pc'en med det gamle token.
+- Backup: `deploy/backup.sh` hver nat til `/srv/backup` (14 dage) og Hostingers ugentlige kopi af hele serveren.
+- **Mangler:** krypteret kopi uden for Hostinger (Cloudflare R2, kræver en konto), CrowdSec (ingen pakkekilde til Ubuntu 26.04 endnu), adgangssætning på SSH-nøglen, prøve af nødadgangen i hPanel og Ansible-opskrift til at bygge serveren igen.
+
+- **Server:** Hostinger KVM 2, 2 vCPU, 8 GB RAM, 100 GB NVMe, datacenter i Tyskland. Ubuntu 26.04 LTS uden kontrolpanel. Intet grafikkort, så ingen lokal sprogmodel.
 - **Adgang:** SSH kun med nøgle og kun over WireGuard. Brugeren `deploy` med `sudo`. Root-login og adgangskoder slået fra. Claude Code kører på Daniels pc og arbejder på serveren over WireGuard; ingen AI-værktøjer eller nøgler på selve serveren.
 - **Netværk:** Eneste åbne port udefra er WireGuard (UDP 51820), både i Hostingers firewall (hPanel) og i UFW. Brugere når appen gennem Cloudflare Tunnel (`cloudflared` kalder ud). Docker går uden om UFW for udgivne porte, så ingen container udgiver porte mod internettet; interne porte bindes til `127.0.0.1` eller Dockers egne netværk.
 - **Hærdning:** UFW, CrowdSec, unattended-upgrades, Lynis, ClamAV kun til bilag, Monarx valgfri. Alt gratis eller open source.
@@ -254,6 +261,7 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 ## Åbne punkter
 
+- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand ligger sagerne kun på testkunden, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
 - Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.
