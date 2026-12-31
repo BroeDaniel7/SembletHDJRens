@@ -1,0 +1,62 @@
+# Modul 1 på serveren. Ligger i /srv/app sammen med .env. Ingen porte udgives: workeren kalder kun ud.
+name: modul1
+
+services:
+  worker:
+    image: ghcr.io/broedaniel7/semblet-modul1:${APP_TAG:-main}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://modul1:${POSTGRES_PASSWORD:?mangler i .env}@db:5432/modul1
+      # Stierne hører til imaget og må ikke komme fra .env.
+      TENANT_CONFIG: config/tenants/hdj.json
+      TESSDATA_DIR: /opt/tessdata
+      MINUBA_TOKEN_FILE: /data/tokens/minuba-refresh-token
+      M365_TOKEN_FILE: /data/tokens/m365-refresh-token
+      EKSEMPEL_MAPPE: /data/eksempler
+    volumes:
+      - data:/data
+    networks: [intern, ud]
+    # En kørsel må gøre sig færdig, før en ny version tager over.
+    stop_grace_period: 5m
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 200
+    logging: &log
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: modul1
+      POSTGRES_DB: modul1
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?mangler i .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [intern]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "modul1", "-d", "modul1"]
+      interval: 5s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    logging: *log
+
+volumes:
+  data:
+  db:
+
+networks:
+  # Databasen har ingen vej til eller fra internettet.
+  intern:
+    internal: true
+  ud:

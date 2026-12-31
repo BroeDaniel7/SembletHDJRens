@@ -1,6 +1,6 @@
 # Semblet · modul 1: rekvisitionsmails bliver til sager i Minuba
 
-Startfil for Claude Code. Læs den først, og hold den opdateret, når noget ændrer sig. Opdateret 23. december 2026.
+Startfil for Claude Code. Læs den først, og hold den opdateret, når noget ændrer sig. Opdateret 31. december 2026.
 
 Projektejer er Daniel Broe. Svar og skriv på dansk. Mere baggrund ligger i `docs/`:
 - `docs/rekvisition-til-sag.md`: domæneviden. Formater, kundeliste med Minuba-id'er, udtræksskema, dubletkontrol, ordrefelter, mail efter oprettelse, Minuba-API-fakta, kanttilfælde og go-live.
@@ -36,7 +36,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 - **Alle tests skal bestå** (GitHub Actions), før der deployes. Et nyt format får en ny regel og en ny test med facit fra den ordre, HDJ selv har oprettet i Minuba.
 - Skriv nye beslutninger og fund ind i denne fil eller i `docs/`.
 
-## Status pr. 23. december 2026
+## Status pr. 31. december 2026
 
 | Trin | Indhold | Status |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning, flytning og beskeder er kørt mod den rigtige postkasse 23. december |
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
 | 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
-| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | CI med tests er skrevet; resten mangler |
+| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Kode færdig** 31. december: image, Compose, automatisk opdatering og livstegn, prøvet uden nøgler. Mangler på serveren: hærdning, `.env` med tokens og første start i skygge (`deploy/README.md`) |
 | 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Mangler |
 
 Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
@@ -71,6 +71,7 @@ src/claude/reserve.ts     Claude som reserve: ét kald, fast skema, ingen værkt
 src/claude/mellemled.ts   uden API-nøgle: spørgsmålet på mail ("Indsæt i Claude") og svaret retur
 src/worker/main.ts        start: tilstand fra MODE, hvert 15. minut eller én gang
 src/worker/koer.ts        dispatcheren: én kørsel fra indbakke til sag, besked og fejl
+src/worker/alarm.ts       livstegn til overvågningen uden for serveren
 src/worker/lager.ts       hvad der er sket med hver mail, og hvilke beskeder der er sendt
 src/worker/db.ts          tabellerne, Postgres eller en lokal database (PGlite)
 src/mail/pdf.ts           pdftotext -layout, Tesseract (to læsninger) og billeders mål
@@ -88,6 +89,7 @@ src/minuba/adresse.ts     find eller opret arbejdsadressen
 src/minuba/kunder.ts      find en kunde i Minuba, når den ikke er på kundelisten
 src/minuba/sag.ts         opret kladden, kontrollér felterne, vedhæft rekvisitionen
 src/minuba/brugere.ts     brugernes mailadresser
+Dockerfile, deploy/       image, Compose, opdatering og opskrift til serveren
 test/minuba.test.ts       adapteren mod et efterlignet Minuba og optagede svar (fixtures/minuba)
 test/minuba.integration.test.ts  mod testkunde 487, kun med npm run test:minuba
 test/graph.test.ts        adapteren mod et efterlignet Microsoft Graph
@@ -122,7 +124,7 @@ Sådan virker den, og det skal trin 5 vide:
 - **Vedhæftede billeder** bliver komprimeret af Minuba, så størrelsen skifter (set 25. december). Kontrollen efter oprettelsen kræver kun navn og antal for billeder, men også størrelsen for PDF og tekst.
 - **Link til en sag:** `ordreLink(ordreId)` giver `https://app.minuba.dk/?op=orderdetails&glist=<ordrens id>`.
 
-Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel på testkunden; FAB og SAB er kun prøvet uden netværk.
+Integrationstesten bestod på Daniels pc 22. december, også med zod 4 (kladde 25707 og 25708). Den dækker ét AB-eksempel; FAB, SAB og Barfoed er prøvet på testkunden med `npm run proev`.
 
 ### Trin 3: Microsoft Graph-adapter (`src/graph/`): færdig
 Sådan virker den, og det skal trin 4 og 5 vide:
@@ -187,8 +189,8 @@ Beslutninger bag:
 Sådan virker den:
 - **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alt på testkunden, og kun mails sendt eller videresendt af `testAfsendere` eller adresserne i `TEST_AFSENDERE` i `.env`, så kundernes egne mails ikke røres) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
 - **Rækkefølge:** opret kladden, send besked, flyt til Behandlet. Hvert trin gemmes, så en afbrudt kørsel fortsætter samme sted uden dobbeltsager og dobbeltbeskeder. En dublet flyttes også til Behandlet.
-- **Mail uden filer** (fx SAB): mailteksten vedhæftes sagen som `rekvisition.txt`. Ikke prøvet mod det rigtige Minuba endnu.
-- **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, kan appen ikke sende mail, og fejlen står kun i loggen. Trin 6 skal have en anden vej til at opdage det. I skygge sendes heller ingen fejlmails.
+- **Mail uden filer** (fx SAB): mailteksten vedhæftes sagen som `rekvisition.txt`. Prøvet mod det rigtige Minuba 31. december.
+- **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, eller kører appen i skygge, kan den ikke sende fejlmails. Så udebliver livstegnet til `ALARM_URL`, og overvågningen giver besked.
 - **Lejerdata i databasen:** kun Claudes svar, mens en sag venter. Det slettes, når sagen er færdig, og senest efter 30 dage. Årsagen gemmes uden citater fra mailen.
 - **Database:** `DATABASE_URL` til Postgres. Tom giver en lokal database i `.data/`. Kun én kørsel ad gangen (lås i databasen).
 - **Mål:** `npm run worker -- --maal` viser antal mails pr. vej.
@@ -205,11 +207,15 @@ Daniel har 23. december bedt om en vurdering af en side, hvor Daniel og Jesper k
 1. **Kunder som data:** godkend en ny kunde, afsendere, nummermønster og søgeord direkte i appen. Kundelisten flyttes fra JSON til databasen. Det løser de fleste nye kunder.
 2. **Nye formater:** upload et eksempel, og ret felterne til det rigtige. Claude foreslår en regel, som prøves mod alle gemte eksempler. Regler er kode og går gennem tests og godkendelse, ikke direkte i drift.
 
-### Trin 6: Docker, CI og deploy
-- Docker-image med Node 22, poppler-utils, tesseract-ocr og `dan.traineddata` fra tessdata_best (ikke pakken tesseract-ocr-dan). Compose med worker og Postgres (eller den fælles Postgres på serveren).
-- GitHub Actions: typecheck og tests ved hvert push; image til GHCR kun når testene består.
-- Serveren henter selv nye images (systemd-timer med `docker compose pull && docker compose up -d` eller en runner, der kun kalder ud). Ingen indgående porte.
-- Flyt tokens fra Supabase til serveren: Minuba-refresh-token ligger i tabellen `minuba_tokens` (id `default`), Microsoft-refresh-token i `m365_tokens` (id `default`). Læs dem med Supabase-MCP/SQL, og læg dem direkte i serverens `.env` eller database, aldrig i git eller chat.
+### Trin 6: Docker, CI og deploy: kode færdig, serveren mangler
+Opskriften til serveren står i `deploy/README.md`. Sådan virker det:
+- **Image** (`Dockerfile`): Ubuntu 24.04, fordi Barfoed-reglen er prøvet med dens Tesseract (5.3.4). `dan` hentes fra tessdata_best med kontrol af filens checksum. Kører som en bruger uden rettigheder.
+- **Compose** (`deploy/compose.yml`): worker og Postgres 17. Ingen porte udgives, og databasen har ingen vej til internettet. Tokens og eksempler ligger på volumet `data`.
+- **CI:** imaget bygges og prøves (`deploy/proev-image.sh`) på hver pull request, når testene består. Det udgives kun fra main, som `main` og `sha-<commit>`.
+- **Opdatering:** serveren ser selv efter en ny version hvert 10. minut (systemd-timer). En merge til main går altså i drift af sig selv. Tilbage til en gammel version: `APP_TAG=sha-<commit>` i `.env`.
+- **Alarm:** efter hver kørsel kalder appen `ALARM_URL`. Kaldet udebliver, når appen er nede, eller når der er en fejl, Daniel ikke har fået en mail om (afvist login, eller fejl i skygge). Overvågningen uden for serveren giver så besked. Tænkt til Healthchecks.io (gratis op til 20 job); Daniel skal oprette kontoen.
+- **GHCR** kræver et klassisk GitHub-token med kun `read:packages` på serveren.
+- **Tokens** kopieres direkte til serverens `.env`, aldrig gennem git eller chat. Minuba-tokenet må kun bruges ét sted ad gangen, så prøver på pc'en og arkivfunktionen i Supabase skal have deres eget login eller stoppe.
 
 ### Trin 7: Kontrol
 - Alle tests grønne. Tør-kørsel i skyggetilstand mod spuling@ i 1-2 uger, sammenlignet med det, kontoret opretter. Gennemgang af hemmeligheder, logs og adgang.
@@ -236,7 +242,7 @@ Status 22. december: KVM 2 er købt, men ikke sat op. Domænet er ikke købt. Op
 - **Hærdning:** UFW, CrowdSec, unattended-upgrades, Lynis, ClamAV kun til bilag, Monarx valgfri. Alt gratis eller open source.
 - **Nødadgang:** Hostingers browserkonsol i hPanel, beskyttet af kontoens totrinsbekræftelse.
 - **Hemmeligheder:** `/srv/app/.env` med rettighed 600 og ejet af `deploy`: `MINUBA_CLIENT_ID`, `MINUBA_CLIENT_SECRET`, Minuba-refresh-token, `M365_CLIENT_SECRET`, Microsoft-refresh-token, `ANTHROPIC_API_KEY`, databasens kodeord. GHCR-token kun med læseret til pakker.
-- **Udgående trafik** for modul 1: login.microsoftonline.com, graph.microsoft.com, auth.minuba.dk, app.minuba.dk, api.anthropic.com, ghcr.io.
+- **Udgående trafik** for modul 1: login.microsoftonline.com, graph.microsoft.com, auth.minuba.dk, app.minuba.dk, api.anthropic.com, ghcr.io (og dens lager pkg-containers.githubusercontent.com), registry-1.docker.io til Postgres og overvågningens adresse.
 - **Database:** PostgreSQL i Docker, egen database og bruger til modul 1. Kunde-id og rækkesikkerhed, når der kommer flere kunder.
 - **Backup:** pgBackRest med WAL-arkivering og Restic til Cloudflare R2 (gratis op til 10 GB) og en kopi på Daniels pc. Mål: højst 5 minutters datatab og genopretning på en ny server inden for 4 timer.
 - **Genopbygning:** server, containere og konfiguration beskrives i git (Ansible og Compose), så serveren kan bygges forfra.

@@ -1,0 +1,10 @@
+[Unit]
+Description=Se efter en ny version af modul 1 hvert 10. minut
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target
