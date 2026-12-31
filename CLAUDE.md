@@ -46,7 +46,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
 | 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Færdig** 31. december: appen kører på serveren og opdaterer sig selv fra main. Tilstanden er `test` (Daniel, 31. december): testsager på de rigtige kunder, altid til Daniel |
-| 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Testen kører fra 31. december, men der kommer endnu ingen rigtige rekvisitioner i spuling@ (se Åbne punkter) |
+| 7 | Samlet kontrol: tests, end-to-end-test, sikkerhedsgennemgang | End-to-end-testen bestod på serveren 31. december: SAB 25722, AB 25723, FAB 25724 og Barfoed 25725 med regler, BOSERA 25726 via "Indsæt i Claude", ny kunde og dublet. Ikke prøvet: mails direkte fra kunder og nye rekvisitioner, som reglerne ikke er bygget på |
 
 Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
 
@@ -242,7 +242,7 @@ Status 31. december: serveren er sat op, og modul 1 kører i testtilstand. Domæ
 - `/srv/app` har `compose.yml` og `.env`. Timeren `modul1-opdater` er slået til.
 - Minuba-tokenet bruges nu af serveren. Kør ikke `npm run proev` eller `npm run test:minuba` på pc'en med det gamle token.
 - Backup: `deploy/backup.sh` hver nat til `/srv/backup` (14 dage) og Hostingers ugentlige kopi af hele serveren.
-- **Mangler:** krypteret kopi uden for Hostinger (Cloudflare R2, kræver en konto), CrowdSec (ingen pakkekilde til Ubuntu 26.04 endnu), adgangssætning på SSH-nøglen, prøve af nødadgangen i hPanel og Ansible-opskrift til at bygge serveren igen.
+- **Mangler:** CrowdSec (ingen pakkekilde til Ubuntu 26.04 endnu), adgangssætning på SSH-nøglen, prøve af nødadgangen i hPanel og Ansible-opskrift til at bygge serveren igen.
 
 - **Server:** Hostinger KVM 2, 2 vCPU, 8 GB RAM, 100 GB NVMe, datacenter i Tyskland. Ubuntu 26.04 LTS uden kontrolpanel. Intet grafikkort, så ingen lokal sprogmodel.
 - **Adgang:** SSH kun med nøgle og kun over WireGuard. Brugeren `deploy` med `sudo`. Root-login og adgangskoder slået fra. Claude Code kører på Daniels pc og arbejder på serveren over WireGuard; ingen AI-værktøjer eller nøgler på selve serveren.
@@ -252,7 +252,7 @@ Status 31. december: serveren er sat op, og modul 1 kører i testtilstand. Domæ
 - **Hemmeligheder:** `/srv/app/.env` med rettighed 600 og ejet af `deploy`: `MINUBA_CLIENT_ID`, `MINUBA_CLIENT_SECRET`, Minuba-refresh-token, `M365_CLIENT_SECRET`, Microsoft-refresh-token, `ANTHROPIC_API_KEY`, databasens kodeord. GHCR-token kun med læseret til pakker.
 - **Udgående trafik** for modul 1: login.microsoftonline.com, graph.microsoft.com, auth.minuba.dk, app.minuba.dk, api.anthropic.com, ghcr.io (og dens lager pkg-containers.githubusercontent.com), registry-1.docker.io til Postgres og overvågningens adresse.
 - **Database:** PostgreSQL i Docker, egen database og bruger til modul 1. Kunde-id og rækkesikkerhed, når der kommer flere kunder.
-- **Backup:** pgBackRest med WAL-arkivering og Restic til Cloudflare R2 (gratis op til 10 GB) og en kopi på Daniels pc. Mål: højst 5 minutters datatab og genopretning på en ny server inden for 4 timer.
+- **Backup** (planen for hele platformen, ikke et krav til modul 1): pgBackRest med WAL-arkivering og Restic til Cloudflare R2 (gratis op til 10 GB) og en kopi på Daniels pc. Mål: højst 5 minutters datatab og genopretning på en ny server inden for 4 timer.
 - **Genopbygning:** server, containere og konfiguration beskrives i git (Ansible og Compose), så serveren kan bygges forfra.
 - **Betaling:** kun KVM 2 og Claude-abonnementet (Pro). Undtagelser: domænet og Claude API-reserven.
 
@@ -264,16 +264,15 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 **Før drift** (Daniel, 31. december: kun de to første må være tilbage efter end-to-end-testen):
 1. Claude API-nøgle, og `claudeViaMail` fjernes.
-2. De rigtige personer som ansvarlig og udførende. Mailen slås op i Minuba.
+2. De rigtige personer, tidligst efter demoen 8. januar (Daniel, 31. december). Henrik bliver ansvarlig og udførende og flytter selv sagen fra kladde til i gang. Mails om tvivl og nye kunder går til Jesper, og Daniel er altid Cc på Jespers mails (`kopiTil` under `brugere`). Indtil da går alt til Daniel. I `config/tenants/hdj.json`: `tildeling`, `manuelBehandlingTil` og `nyKundeTil`.
 3. Skift til `MODE=kladde`. Sæt `START_FRA` til dagen, og ryd indbakken for mails, kontoret allerede har klaret.
 
-- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand er sagerne kun testkladder, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
-- Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
-- Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
+- **Rekvisitionerne kommer ikke i spuling@ endnu.** Kontoret sørger for det og for at holde øje med postkassen (Daniel, 31. december). 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand er sagerne kun testkladder, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
+- Ordrens overskrift er arbejdsadressen, til andet er aftalt. Måske senere adresse og oprettelsesdato (Daniel, 31. december).
+- Minuba sender ikke noget til kunden, når en sag godkendes (oplyst af Daniel 31. december). Appen godkender stadig ikke selv.
 - Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.
 - Formater, der ikke er set endnu: BOSERA og Odense Boligselskab. Jesper sender flere eksempler.
-- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Åbent: om der skal ligge en skriftlig databehandleraftale før drift.
-- Hvor længe eksempler med persondata må gemmes i `EKSEMPEL_MAPPE`.
-- Hvornår sagerne skal til Henrik, og hvornår mails om manuel behandling skal til Jesper. Daniel beslutter.
-- Skift til egen identitet for appen med afsender spuling@ (programrettigheder begrænset til den ene postkasse), før Henrik bliver standard. Kræver Techno-Design.
+- Claude-reserven sender lejernes navn, telefon og adresse til Anthropic. HDJ er ok med det (Daniel, 23. december). Med API-nøglen er databehandleraftalen en del af Anthropics erhvervsvilkår. Den dækker ikke et privat Pro-abonnement, så rigtige lejerdata skal ikke sættes ind der.
+- **Eksempler** med lejerdata i `EKSEMPEL_MAPPE` bruges, når Daniel med mellemrum udvider reglerne, og slettes, når reglerne er opdateret (Daniel, 31. december).
+- Appen bliver ved med at bruge Daniels login til Microsoft og Minuba. Det bruges kun til appen (Daniel, 31. december).
 - Gratisplanen i Supabase pauser projekter ved inaktivitet. Ikke et problem, når driften er flyttet.
