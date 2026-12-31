@@ -14,7 +14,7 @@ docker compose cp --archive worker:/data "$ny/data"
 cp compose.yml .env "$ny/"
 
 # Kan kopien ikke læses, eller mangler tabellerne, skal kørslen fejle og de gamle kopier blive liggende.
-docker compose exec -T db pg_restore --list < "$ny/modul1.dump" | grep -q "TABLE DATA public mails"
+docker compose exec -T db pg_restore --list < "$ny/modul1.dump" | grep "TABLE DATA public mails" > /dev/null
 
 mv "$ny" "$maal/$(date +%Y-%m-%dT%H%M%S)"
 find "$maal" -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +13 -exec rm -rf {} +
