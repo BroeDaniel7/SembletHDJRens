@@ -261,7 +261,7 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 ## Åbne punkter
 
-- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Skyggen måler intet, før nye rekvisitioner også kommer til spuling@.
+- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Skyggen måler intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I skygge opretter appen intet, så kontoret skal selv oprette sagerne fra spuling@ imens.
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
 - Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.
