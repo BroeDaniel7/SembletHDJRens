@@ -18,7 +18,7 @@ const env = process.env;
 
 const TILSTANDE: Record<Tilstand, { minuba: SkriveTilstand; graph: GraphTilstand }> = {
   skygge: { minuba: "toer", graph: "laes" },
-  test: { minuba: "testkunde", graph: "skriv" },
+  test: { minuba: "test", graph: "skriv" },
   kladde: { minuba: "kladde", graph: "skriv" },
 };
 const proev = process.argv.includes("--test");
@@ -33,7 +33,7 @@ const opsaetning = loadTenant(env.TENANT_CONFIG?.trim() || "config/tenants/hdj.j
 const ekstra = tilstand === "test" ? (env.TEST_AFSENDERE ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean) : [];
 const tenant = { ...opsaetning, testAfsendere: [...opsaetning.testAfsendere, ...ekstra], videresendere: ekstra };
 const graph = graphFraMiljoe(env, tenant, TILSTANDE[tilstand].graph);
-const minuba = minubaFraMiljoe(env, TILSTANDE[tilstand].minuba);
+const minuba = minubaFraMiljoe(env, proev ? "testkunde" : TILSTANDE[tilstand].minuba);
 const reserve = claudeFraMiljoe(env, tenant);
 const log = (linje: object) => console.log(JSON.stringify({ tid: new Date().toISOString(), tilstand, ...linje }));
 

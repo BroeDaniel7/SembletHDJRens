@@ -9,9 +9,10 @@ export const MAKS_SIDE = 1000;
 /**
  * toer:      læser i Minuba, men sender ingen skrivekald.
  * testkunde: skriver kun på testkunden (se opretSag).
+ * test:      opretter kladder på de rigtige kunder med "TEST" foran.
  * kladde:    opretter kladder på de rigtige kunder.
  */
-export type SkriveTilstand = "toer" | "testkunde" | "kladde";
+export type SkriveTilstand = "toer" | "testkunde" | "test" | "kladde";
 
 /** De eneste skrivekald, adapteren kan lave. Godkendelse, fakturering og sletning findes med vilje ikke. */
 export type SkriveSti = "Address" | "Order" | "File";

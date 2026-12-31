@@ -15,7 +15,9 @@ import { bilag, FalskGraph, FalskMinuba, mail, svar, type Raekke } from "./falsk
 
 const grund = loadTenant("config/tenants/hdj.json");
 const AB = JSON.parse(readFileSync("fixtures/mail/ab-140095.json", "utf8"));
-const TILSTANDE = { skygge: ["toer", "laes"], test: ["testkunde", "skriv"], kladde: ["kladde", "skriv"] } as const;
+const TILSTANDE = { skygge: ["toer", "laes"], test: ["test", "skriv"], kladde: ["kladde", "skriv"] } as const;
+
+const AB_ID = grund.kunder.find((k) => k.noegle === "ab")!.minubaId.toLowerCase();
 
 let db: Db;
 // Én database til alle testene, for den er et par sekunder om at starte. Den tømmes før hver test. GitHub Actions bruger en rigtig Postgres.
@@ -106,12 +108,13 @@ describe("en sikker rekvisition", () => {
     expect(d.m.skrevet("Order")).toHaveLength(1);
   });
 
-  it("i test lægges kundernes mails på testkunden, men bliver liggende ulæste til kontoret, og behandles kun én gang", async () => {
+  it("i test bliver kundernes mails til testsager på den rigtige kunde, men bliver liggende ulæste til kontoret, og behandles kun én gang", async () => {
     const { g, m, k, sendt } = opsaet("test");
     g.mails = [abMail()];
     await koer(k);
     await koer(k);
-    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual([grund.testkunde.minubaId.toLowerCase()]);
+    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual([AB_ID]);
+    expect(m.ordrer[0]!.name).toMatch(/^TEST /);
     expect(sendt()).toHaveLength(1);
     expect(sendt()[0].subject).toMatch(/^TEST: Ny rensesag/);
     expect(sendt()[0].body.content).toMatch(/^Dette er en test/);
@@ -120,13 +123,48 @@ describe("en sikker rekvisition", () => {
     expect(g.mails[0]!.isRead).not.toBe(true);
   });
 
-  it("med kun testafsendere røres kundernes mails ikke, og en videresendt mail lander på testkunden", async () => {
+  it("i test giver en gammel rekvisition fra en testafsender en testsag på den rigtige kunde, og anden gang en dublet", async () => {
+    const { g, m, k, sendt } = opsaet("test");
+    const fraDaniel = () => abMail({ from: { emailAddress: { address: "daniel@hdjke.dk" } }, body: { content: "Fra: JH <jh@abodense.dk>\nEmne: x" } });
+    m.ordrer = [{ id: "KONTOR", orderNumber: 25480, state: "COMPLETED", clientId: AB_ID, name: "22/12-26", reqno: "140095" }];
+    g.mails = [fraDaniel()];
+    await koer(k);
+    expect(m.ordrer).toHaveLength(2);
+    expect(sendt()[0].body.content).toContain("Kontoret har allerede oprettet rekvisitionen som sag 25480");
+    g.mails.push(fraDaniel());
+    await koer(k);
+    expect(m.ordrer).toHaveLength(2);
+    expect(sendt()[1].subject).toBe(`TEST: Dublet: rekvisition 140095 findes allerede som sag ${m.ordrer[1]!.orderNumber}`);
+    expect(g.mails.map((x) => x.parentFolderId)).toEqual(["BEH", "BEH"]);
+  });
+
+  it("i test er kundens egen mail en dublet, når kontoret har oprettet sagen", async () => {
+    const { g, m, k, sendt } = opsaet("test");
+    m.ordrer = [{ id: "KONTOR", orderNumber: 25480, state: "COMPLETED", clientId: AB_ID, name: "22/12-26", reqno: "140095" }];
+    g.mails = [abMail()];
+    await koer(k);
+    expect(m.ordrer).toHaveLength(1);
+    expect(sendt()[0].subject).toMatch(/^TEST: Dublet/);
+  });
+
+  it("en testsag på kunden stopper ikke den rigtige sag i drift", async () => {
+    const t = opsaet("test");
+    t.g.mails = [abMail()];
+    await koer(t.k);
+    const d = opsaet("kladde");
+    d.m.ordrer = t.m.ordrer;
+    d.g.mails = t.g.mails;
+    await koer(d.k);
+    expect(d.m.ordrer.map((o) => /^TEST /.test(o.name))).toEqual([true, false]);
+  });
+
+  it("med kun testafsendere røres kundernes mails ikke, og en videresendt mail lander på den rigtige kunde", async () => {
     const { g, m, k, sendt } = opsaet("test");
     const videresendt = abMail({ from: { emailAddress: { address: "Daniel@hdjke.dk" } }, body: { content: "Fra: JH <jh@abodense.dk>\nEmne: x" } });
     g.mails = [abMail(), videresendt];
     await koer({ ...k, kunTestAfsendere: true });
     expect(m.ordrer).toHaveLength(1);
-    expect(m.ordrer[0]!.clientId.toLowerCase()).toBe(grund.testkunde.minubaId.toLowerCase());
+    expect(m.ordrer[0]!.clientId.toLowerCase()).toBe(AB_ID);
     expect(sendt()[0].subject).toMatch(/^TEST: Ny rensesag/);
     expect(g.mails.map((x) => x.parentFolderId)).toEqual(["IND", "BEH"]);
   });
@@ -226,12 +264,12 @@ describe("en kunde, som kun Minuba kender", () => {
     expect(await raekke()).toMatchObject({ status: "faerdig", vej: "claude", kunde: "minuba:900" });
   });
 
-  it("i test bliver sagen lagt på testkunden", async () => {
+  it("i test bliver sagen lagt på den kunde, der er fundet i Minuba", async () => {
     const { g, m, k } = opsaet("test");
     m.kunder = [klient("Ny Boligforening")];
     g.mails = [{ ...ukendtMail(), from: { emailAddress: { address: "daniel@hdjke.dk" } }, body: { content: "Fra: x <kontor@nyboligforening.dk>\nRekv. 4711. Testgade 4, 5800 Nyborg\nNy Boligforening" } }];
     await koer({ ...k, reserve: medSvar() });
-    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual([grund.testkunde.minubaId.toLowerCase()]);
+    expect(m.ordrer.map((o) => o.clientId.toLowerCase())).toEqual(["k-ny boligforening"]);
   });
 
   it("findes den flere gange, afgør mailadressen i Minuba det, og ellers et menneske", async () => {

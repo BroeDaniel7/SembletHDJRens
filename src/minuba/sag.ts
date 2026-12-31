@@ -3,7 +3,7 @@ import type { Udtraek } from "../mail/types.js";
 import type { Fil } from "../fil.js";
 import type { Kunde, TenantConfig } from "../tenant.js";
 import { findEllerOpretAdresse, helAdresse } from "./adresse.js";
-import { findDublet, findMuligDublet } from "./dublet.js";
+import { erTestsag, findDublet, findMuligDublet, TEST_FORAN } from "./dublet.js";
 import { MinubaFejl, type MinubaKlient } from "./klient.js";
 import { MinubaFil, MinubaOrdre, sammeId } from "./typer.js";
 
@@ -17,10 +17,12 @@ export interface SagInput {
   filer: Fil[];
   /** Kunden, når den er fundet i Minuba og ikke er på kundelisten. */
   kunde?: Kunde;
+  /** Kun i test: opret testsagen, selv om kontoret allerede har oprettet den rigtige sag. Så kan gamle rekvisitioner bruges til at prøve hele vejen. */
+  trodsKontoretsSag?: boolean;
 }
 
 export type SagResultat =
-  | { status: "oprettet"; ordreId: string; ordrenr: number }
+  | { status: "oprettet"; ordreId: string; ordrenr: number; /** Kontorets sag, som i drift havde stoppet oprettelsen. */ kontoretsSag?: number }
   | { status: "dublet"; ordreId: string; ordrenr: number; tilstand: string }
   /** Rekvisitionen har intet nummer, og kunden har en ny ordre på samme adresse. Der er ikke oprettet noget. */
   | { status: "mulig_dublet"; ordreId: string; ordrenr: number; tilstand: string }
@@ -69,8 +71,8 @@ function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kont
   const paaListen = tenant.kunder.some((x) => x.noegle === kunde?.noegle);
   // Kun en kunde uden for listen må mangle nummeret, for der kendes kundens nummermønster ikke.
   if (!kunde || !u.adresse || (paaListen && !rekvNr)) throw new Error("Kunde, rekvisitionsnummer eller adresse mangler");
-  const test = klient.tilstand === "testkunde";
-  const maal = test ? tenant.testkunde : kunde;
+  const test = klient.tilstand === "testkunde" || klient.tilstand === "test";
+  const maal = klient.tilstand === "testkunde" ? tenant.testkunde : kunde;
   if (!maal.kontaktAdresseId) throw new Error(`${maal.navn} har ingen kontaktadresse i kundeopsætningen`);
   const bruger = (navn: string) => {
     const b = tenant.brugere[navn];
@@ -80,7 +82,7 @@ function planlaeg(klient: MinubaKlient, tenant: TenantConfig, { udtraek: u, kont
   const plan: Plan = {
     kunde: { minubaId: maal.minubaId, navn: maal.navn, kontaktAdresseId: maal.kontaktAdresseId },
     felter: {
-      name: `${test ? "TEST " : ""}${helAdresse(u.adresse)}`,
+      name: `${test ? TEST_FORAN : ""}${helAdresse(u.adresse)}`,
       clientId: maal.minubaId,
       orderTypeId: k.ordretype.id,
       departmentId: tenant.afdelingId,
@@ -100,7 +102,8 @@ export async function opretSag(klient: MinubaKlient, tenant: TenantConfig, input
   // Et nummer uden cifre kan ikke sammenlignes, så det tæller som intet nummer.
   const medNummer = rekvNr !== null && /\d/.test(rekvNr);
   const dublet = medNummer ? await findDublet(klient, tenant, kunde, rekvNr, input.udtraek.rekvDato, nu) : await findMuligDublet(klient, plan.kunde.minubaId, sted, nu);
-  if (dublet) return { status: medNummer ? "dublet" : "mulig_dublet", ordreId: dublet.id, ordrenr: dublet.orderNumber, tilstand: dublet.state };
+  const opretAlligevel = !!dublet && klient.tilstand === "test" && !!input.trodsKontoretsSag && !erTestsag(dublet);
+  if (dublet && !opretAlligevel) return { status: medNummer ? "dublet" : "mulig_dublet", ordreId: dublet.id, ordrenr: dublet.orderNumber, tilstand: dublet.state };
 
   const adresse = await findEllerOpretAdresse(klient, plan.kunde, input.udtraek);
   const ordreId = await klient.opret("Order", {
@@ -114,7 +117,8 @@ export async function opretSag(klient: MinubaKlient, tenant: TenantConfig, input
     for (const fil of input.filer) await vedhaeft(klient, ordreId, fil);
     return { status: "toer" };
   }
-  return faerdiggoer(klient, tenant, plan, ordreId, input.filer);
+  const sag = await faerdiggoer(klient, tenant, plan, ordreId, input.filer);
+  return dublet && sag.status === "oprettet" ? { ...sag, kontoretsSag: dublet.orderNumber } : sag;
 }
 
 /** Tager en sag op igen efter HalvfaerdigSag: kontrollerer ordren og vedhæfter de filer, der mangler. */

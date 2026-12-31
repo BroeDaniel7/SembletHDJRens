@@ -12,6 +12,22 @@ const DAGE_UDEN_DATO = 120;
 /** Så langt tilbage søges der på adressen, når rekvisitionen intet nummer har. */
 const DAGE_UDEN_NUMMER = 14;
 
+/** Testsager får dette foran overskriften. HDJ's egne overskrifter er en adresse eller en dato. */
+export const TEST_FORAN = "TEST ";
+
+/**
+ * En testsag på en rigtig kunde må aldrig stoppe den rigtige sag, og en afvist testsag må gerne prøves igen.
+ * På testkunden er alle sager test, så dér tæller de med.
+ */
+function taeller(o: MinubaOrdre, state: string | undefined, klient: MinubaKlient): boolean {
+  if (klient.tilstand === "testkunde" || !erTestsag(o)) return true;
+  return klient.tilstand === "test" && state !== "rejected";
+}
+export const erTestsag = (o: Pick<MinubaOrdre, "name">): boolean => (o.name ?? "").startsWith(TEST_FORAN);
+
+/** Appens egen testsag går forud for kontorets sag, så et nyt forsøg finder den, det selv har oprettet. */
+const vaelg = (fundne: MinubaOrdre[]): MinubaOrdre | null => fundne.find(erTestsag) ?? fundne[0] ?? null;
+
 /** Samme rekv.nr.? Kontoret skriver fx "53692 JLH" eller flere numre i feltet, så hvert tal sammenlignes for sig. */
 export function sammeRekvNr(iMinuba: string | null | undefined, rekvNr: string): boolean {
   const soegt = digits(rekvNr);
@@ -46,12 +62,13 @@ export async function findDublet(
 ): Promise<MinubaOrdre | null> {
   const kundeIds = klient.tilstand === "testkunde" ? [tenant.testkunde.minubaId] : kunderMedSammeSerie(kunde, tenant);
   const updatedAfter = soegFra(rekvDato, nu);
+  const fundne: MinubaOrdre[] = [];
   for (const state of TILSTANDE) {
     const ordrer = await klient.hentAlle("Order", "orders", MinubaOrdre, { state, forAllUsers: true, updatedAfter });
-    const fundet = ordrer.find((o) => kundeIds.some((id) => sammeId(id, o.clientId)) && sammeRekvNr(o.reqno, rekvNr));
-    if (fundet) return fundet;
+    fundne.push(...ordrer.filter((o) => taeller(o, state, klient) && kundeIds.some((id) => sammeId(id, o.clientId)) && sammeRekvNr(o.reqno, rekvNr)));
+    if (fundne.length && klient.tilstand !== "test") break;
   }
-  return null;
+  return vaelg(fundne);
 }
 
 /** Samme vej og husnummer. Etagen tæller kun, når den står på begge. */
@@ -67,13 +84,14 @@ export async function findMuligDublet(klient: MinubaKlient, kundeId: string, adr
   const fra = new Date(nu);
   fra.setUTCDate(fra.getUTCDate() - DAGE_UDEN_NUMMER);
   const updatedAfter = `${fra.toISOString().slice(0, 10)}T00:00:00.000+01:00`;
+  const fundne: MinubaOrdre[] = [];
   for (const state of TILSTANDE) {
     const ordrer = await klient.hentAlle("Order", "orders", MinubaOrdre, { state, forAllUsers: true, updatedAfter, include: "addresses" });
-    const fundet = ordrer.find((o) => {
+    fundne.push(...ordrer.filter((o) => {
       const d = o.deliveryAddress;
-      return sammeId(kundeId, o.clientId) && !!d && sammeSted(noegle, adresseNoegle([d.streetAddress, d.streetAddress2].filter(Boolean).join(" "), d.postCode ?? ""));
-    });
-    if (fundet) return fundet;
+      return taeller(o, state, klient) && sammeId(kundeId, o.clientId) && !!d && sammeSted(noegle, adresseNoegle([d.streetAddress, d.streetAddress2].filter(Boolean).join(" "), d.postCode ?? ""));
+    }));
+    if (fundne.length && klient.tilstand !== "test") break;
   }
-  return null;
+  return vaelg(fundne);
 }

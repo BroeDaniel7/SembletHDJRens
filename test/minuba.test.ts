@@ -41,7 +41,7 @@ function sag(navn: string): SagInput {
     filer: [{ navn: "rekvisition.pdf", contentType: "application/pdf", indhold: new TextEncoder().encode("%PDF-1.4") }],
   };
 }
-const ordre = (o: Raekke): Raekke => ({ ...optaget.ordre.orders[0], ...o });
+const ordre = (o: Raekke): Raekke => ({ ...optaget.ordre.orders[0], name: "22/12-26", ...o });
 
 describe("optagede svar", () => {
   it("skemaerne passer til Minubas svar", () => {
@@ -170,6 +170,17 @@ describe("dubletkontrol", () => {
     const { m, klient } = opsaet();
     m.ordrer = [ordre({ id: "O1", state, clientId: FAB.minubaId.toUpperCase(), reqno: "879700" })];
     expect((await findDublet(klient, tenant, FAB, "879700", "2026-11-17", NU))?.id).toBe("O1");
+  });
+
+  it("afviste testsager tæller ikke, og i drift tæller ingen testsager", async () => {
+    const find = async (tilstand: SkriveTilstand, state: string) => {
+      const { m, klient } = opsaet(tilstand);
+      m.ordrer = [ordre({ name: "TEST Testvej 1", state, clientId: FAB.minubaId, reqno: "879700" })];
+      return (await findDublet(klient, tenant, FAB, "879700", null, NU)) !== null;
+    };
+    expect(await find("test", "ORDER_DRAFT")).toBe(true);
+    expect(await find("test", "REJECTED")).toBe(false);
+    expect(await find("kladde", "ORDER_DRAFT")).toBe(false);
   });
 
   it("samme nummer hos en anden kunde er ikke en dublet, undtagen i samme nummerserie", async () => {
