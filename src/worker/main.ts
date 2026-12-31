@@ -47,7 +47,7 @@ async function medLager(goer: (lager: Lager) => Promise<void>): Promise<void> {
 }
 const enKoersel = () =>
   medLager(async (lager) => {
-    const ok = await koer({ tenant, lager, graph, minuba, reserve, siden, eksempelMappe: env.EKSEMPEL_MAPPE?.trim() || undefined, log });
+    const ok = await koer({ tenant, lager, graph, minuba, reserve, siden, kunTestAfsendere: proev, eksempelMappe: env.EKSEMPEL_MAPPE?.trim() || undefined, log });
     log({ handling: "koersel_slut" });
     if (ok && !proev) await meldLiv(env.ALARM_URL, log);
   });

@@ -40,6 +40,8 @@ export interface Koersel {
   eksempelMappe?: string;
   /** Ældre mails i indbakken røres ikke. */
   siden?: Date;
+  /** Kun mails fra testafsendere (npm run proev). */
+  kunTestAfsendere?: boolean;
   log: (linje: KoerselLog) => void;
   pdfTekst?: HentValg["pdfTekst"];
   ocrTekst?: HentValg["ocrTekst"];
@@ -59,6 +61,12 @@ export function rekvisition(m: HentetMail): Fil[] {
   const tekst = `\uFEFFFra: ${from}\r\nEmne: ${subject}\r\nModtaget: ${m.modtaget}\r\n\r\n${udenKodeord(body).replace(/\r?\n/g, "\r\n")}`;
   return [{ navn: "rekvisition.txt", contentType: "text/plain", indhold: new TextEncoder().encode(tekst) }];
 }
+
+const somTest = (mail: NyMail, slags: string): NyMail => ({
+  ...mail,
+  emne: `TEST: ${mail.emne}`,
+  tekst: slags === "ny_sag" ? `Dette er en test. Sagen ligger på testkunden, så den rigtige sag skal stadig oprettes af kontoret.\n\n${mail.tekst}` : mail.tekst,
+});
 
 class Dispatcher {
   private fejl = 0;
@@ -94,9 +102,21 @@ class Dispatcher {
     if (!this.fejl) await lager.glemFejl();
   }
 
-  /** I testtilstand røres kundernes egne mails ikke, for ellers ville de ende på testkunden og forsvinde fra indbakken. */
   private maaBehandles(m: HentetMail): boolean {
-    return this.k.lager.tilstand !== "test" || this.k.tenant.testAfsendere.includes(mailAdresse(m.input.from));
+    return !this.k.kunTestAfsendere || this.fraTestAfsender(m);
+  }
+
+  private fraTestAfsender(m: HentetMail): boolean {
+    return this.k.tenant.testAfsendere.includes(mailAdresse(m.input.from));
+  }
+
+  /**
+   * I testtilstand bliver kundernes egne mails liggende ulæste i indbakken, for den rigtige sag skal kontoret stadig oprette.
+   * De behandles kun én gang alligevel, for databasen husker dem.
+   */
+  private async ryd(m: HentetMail): Promise<void> {
+    if (this.k.lager.tilstand === "test" && !this.fraTestAfsender(m)) return;
+    await markerBehandlet(this.k.graph, m.internetMessageId);
   }
 
   /** Adressen på den, der sætter spørgsmål ind i Claude, når der ikke er en API-nøgle. */
@@ -244,7 +264,7 @@ class Dispatcher {
   }
 
   private async opret(m: HentetMail, r: MailRaekke, a: Extract<Afgoerelse, { vej: "regel" | "claude" }>): Promise<void> {
-    const { tenant, lager, graph, minuba, log } = this.k;
+    const { tenant, lager, minuba, log } = this.k;
     const id = m.internetMessageId;
     const sag = await this.opretIMinuba(m, r, a);
     const linje = { internetMessageId: id, kunde: a.udtraek.kundeNoegle, rekvNr: a.udtraek.rekvNr };
@@ -253,7 +273,7 @@ class Dispatcher {
       return log({ handling: `ville_oprette_${a.vej}`, ...linje });
     }
     if (sag.status === "dublet") {
-      await markerBehandlet(graph, id);
+      await this.ryd(m);
       await lager.faerdig(id, { vej: "dublet", ordrenr: sag.ordrenr, aarsag: `Dublet af ordre ${sag.ordrenr}` });
       return log({ handling: "dublet", ...linje, ordrenr: sag.ordrenr });
     }
@@ -276,7 +296,7 @@ class Dispatcher {
         kopi: a.fundetKunde ? await Promise.all(tenant.nyKundeTil.map((n) => brugerMail(minuba, tenant, n))) : [],
       }),
     );
-    await markerBehandlet(graph, id);
+    await this.ryd(m);
     await lager.faerdig(id);
     log({ handling: `oprettet_${a.vej}`, ...linje, ordrenr: sag.ordrenr });
   }
@@ -310,7 +330,7 @@ class Dispatcher {
     if (!(await lager.reserverBesked(noegle, slags))) return;
     try {
       const mail = await lav();
-      await sendMail(graph, lager.tilstand === "test" ? { ...mail, emne: `TEST: ${mail.emne}` } : mail);
+      await sendMail(graph, lager.tilstand === "test" ? somTest(mail, slags) : mail);
     } catch (e) {
       const uvist = e instanceof GraphFejl && e.uvist;
       await lager.beskedStatus(noegle, slags, uvist ? "uvist" : null);

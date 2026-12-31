@@ -6,7 +6,7 @@ Forudsætning: serveren er hærdet som beskrevet i `CLAUDE.md` (SSH kun med nøg
 
 1. Kopiér `compose.yml` til `/srv/app/`, og `modul1-opdater.service` og `modul1-opdater.timer` til `/etc/systemd/system/`.
 2. Lav `/srv/app/.env` ud fra `.env.example` i repoet, og kør `chmod 600 /srv/app/.env`.
-   - `MODE=skygge`, og `START_FRA` er dagen for starten.
+   - `MODE=skygge` ved første start, derefter `test`. `START_FRA` er dagen for starten.
    - `POSTGRES_PASSWORD` laves med `openssl rand -hex 24`.
    - Nøgler og tokens kopieres direkte mellem maskinerne, fx med `scp`. Aldrig gennem git eller en chat.
    - Minuba-tokenet må kun bruges ét sted. Tag det nyeste, og stop med at bruge det på pc'en.
