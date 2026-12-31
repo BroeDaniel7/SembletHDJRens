@@ -7,6 +7,7 @@ import { MinubaKlient } from "../src/minuba/klient.js";
 import { kunderITekst } from "../src/minuba/kunder.js";
 import { LoginFejl } from "../src/oauth.js";
 import { loadTenant } from "../src/tenant.js";
+import { meldLiv } from "../src/worker/alarm.js";
 import { aabnDb, type Db } from "../src/worker/db.js";
 import { koer, MAKS_FORSOEG, tilLog, type KoerselLog } from "../src/worker/koer.js";
 import { Lager, type Tilstand } from "../src/worker/lager.js";
@@ -455,4 +456,37 @@ it("Barfoeds skærmbilleder bliver til en sag uden Claude, også når Minuba kom
   expect(await raekke()).toMatchObject({ status: "faerdig", vej: "regel" });
   expect(m.ordrer[0]).toMatchObject({ reqno: "51839" });
   expect(m.filer).toHaveLength(2);
+});
+
+describe("livstegn til overvågningen", () => {
+  it("gives kun, når alle fejl er set af et menneske", async () => {
+    const { g, m, k, sendt } = opsaet();
+    g.mails = [abMail()];
+    expect(await koer(k)).toBe(true);
+
+    // En fejl, Daniel har fået en mail om, er ikke skjult.
+    await db.query("truncate mails");
+    g.mails = [abMail()];
+    m.greb = () => svar({}, 503);
+    expect(await koer(k)).toBe(true);
+    expect(sendt().map((x) => x.subject)).toContain("Fejl i sagsopretteren");
+
+    // I skygge sendes ingen fejlmails.
+    const skygge = opsaet("skygge");
+    skygge.g.mails = [abMail()];
+    skygge.m.greb = () => svar({}, 503);
+    expect(await koer(skygge.k)).toBe(false);
+  });
+
+  it("logger aldrig adressen og stopper aldrig appen", async () => {
+    const log = vi.fn();
+    const url = "https://hc.example/hemmelig";
+    await meldLiv("", log, vi.fn());
+    await meldLiv(url, log, vi.fn(async () => new Response("OK")));
+    expect(log).not.toHaveBeenCalled();
+    await meldLiv(url, log, vi.fn(async () => new Response("", { status: 404 })));
+    await meldLiv(url, log, vi.fn(async () => { throw new Error(url); }));
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("hemmelig");
+  });
 });

@@ -26,3 +26,28 @@ jobs:
       - run: npm test
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+
+  image:
+    needs: test
+    # Bygges på hver pull request, men udgives kun fra main.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/broedaniel7/semblet-modul1
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" --label "org.opencontainers.image.revision=${{ github.sha }}" -t "$IMAGE:main" .
+      - name: Prøv imaget
+        run: deploy/proev-image.sh "$IMAGE:main"
+      - name: Udgiv
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:main" "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:main"

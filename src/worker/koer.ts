@@ -62,6 +62,8 @@ export function rekvisition(m: HentetMail): Fil[] {
 
 class Dispatcher {
   private fejl = 0;
+  /** En fejl, Daniel ikke har fået en mail om. */
+  uset = false;
   /** Minubas kunder, hentet højst én gang pr. kørsel. */
   private kunder?: ReturnType<typeof hentKunder>;
   constructor(private readonly k: Koersel) {}
@@ -328,6 +330,8 @@ class Dispatcher {
     this.fejl++;
     const { tenant, lager, graph, minuba, log } = this.k;
     log({ handling: "driftsfejl", fejl: tekst });
+    // I skygge sendes der ingen mails, så fejlen skal opdages på en anden måde.
+    if (graph.o.tilstand === "laes") this.uset = true;
     if (!(await lager.nyFejl(noegle))) return;
     try {
       const til = await brugerMail(minuba, tenant, "daniel");
@@ -338,17 +342,22 @@ class Dispatcher {
       });
     } catch (e) {
       // Næste kørsel skal prøve at melde den igen.
+      this.uset = true;
       await lager.glemFejl(noegle);
       log({ handling: "fejl_ikke_meldt", fejl: `${tekst} (${besked(e)})` });
     }
   }
 }
 
-/** Én kørsel: hent, afgør, opret og giv besked. Kan afbrydes når som helst og køres igen uden dobbeltsager. */
-export async function koer(k: Koersel): Promise<void> {
+/**
+ * Én kørsel: hent, afgør, opret og giv besked. Kan afbrydes når som helst og køres igen uden dobbeltsager.
+ * Svaret er falsk, når der var en fejl, som ingen har fået en mail om.
+ */
+export async function koer(k: Koersel): Promise<boolean> {
   const d = new Dispatcher(k);
   try {
     await d.koer();
+    return !d.uset;
   } catch (e) {
     k.log({ handling: "koersel_stoppet", fejl: besked(e) });
     // Er det Microsoft, der afviser login, kan mailen ikke sendes, og fejlen står kun i loggen.

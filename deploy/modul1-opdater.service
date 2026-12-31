@@ -1,0 +1,15 @@
+[Unit]
+Description=Hent og start den nyeste version af modul 1
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/app
+# Docker finder adgangen til ghcr.io i root's hjemmemappe.
+Environment=HOME=/root
+ExecStart=/usr/bin/docker compose pull --quiet
+ExecStart=/usr/bin/docker compose up --detach --quiet-pull
+ExecStart=/usr/bin/docker image prune --force
+TimeoutStartSec=15min

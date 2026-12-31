@@ -4,6 +4,7 @@ import { claudeFraMiljoe } from "../claude/reserve.js";
 import { graphFraMiljoe, type GraphTilstand } from "../graph/index.js";
 import { minubaFraMiljoe, type SkriveTilstand } from "../minuba/index.js";
 import { loadTenant } from "../tenant.js";
+import { meldLiv } from "./alarm.js";
 import { aabnDb } from "./db.js";
 import { koer } from "./koer.js";
 import { Lager, type Tilstand } from "./lager.js";
@@ -46,8 +47,9 @@ async function medLager(goer: (lager: Lager) => Promise<void>): Promise<void> {
 }
 const enKoersel = () =>
   medLager(async (lager) => {
-    await koer({ tenant, lager, graph, minuba, reserve, siden, eksempelMappe: env.EKSEMPEL_MAPPE?.trim() || undefined, log });
+    const ok = await koer({ tenant, lager, graph, minuba, reserve, siden, eksempelMappe: env.EKSEMPEL_MAPPE?.trim() || undefined, log });
     log({ handling: "koersel_slut" });
+    if (ok && !proev) await meldLiv(env.ALARM_URL, log);
   });
 
 if (process.argv.includes("--maal")) await medLager(async (lager) => console.table(await lager.maal()));
