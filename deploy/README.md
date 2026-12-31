@@ -15,6 +15,15 @@ Forudsætning: serveren er hærdet som beskrevet i `CLAUDE.md` (SSH kun med nøg
 4. Start: `cd /srv/app && sudo docker compose up -d`
 5. Slå automatisk opdatering til: `sudo systemctl enable --now modul1-opdater.timer`
 
+6. Kopiér `backup.sh` til `/srv/app/` og `modul1-backup.service` og `.timer` til `/etc/systemd/system/`, og slå kopien til: `sudo systemctl enable --now modul1-backup.timer`
+
+## Backup
+
+Hver nat kl. 01.30 UTC gemmes databasen, tokens, eksempler og opsætning i `/srv/backup` i 14 dage. Hostinger tager en kopi af hele serveren hver uge. Kopien til Cloudflare R2 fra arkitekturdokumentet mangler stadig.
+
+Gendan databasen: stop workeren (`sudo docker compose stop worker`), og kør
+`sudo docker compose exec -T db pg_restore -U modul1 -d modul1 --clean --if-exists < /srv/backup/<tidspunkt>/modul1.dump`. Start den igen med `sudo docker compose up -d`.
+
 ## Hverdag
 
 | Opgave | Kommando i `/srv/app` |

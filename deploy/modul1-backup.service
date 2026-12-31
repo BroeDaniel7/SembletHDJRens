@@ -1,0 +1,10 @@
+[Unit]
+Description=Natlig kopi af modul 1
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/app
+ExecStart=/srv/app/backup.sh
+TimeoutStartSec=15min

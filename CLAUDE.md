@@ -240,7 +240,8 @@ Status 31. december: serveren er sat op, og modul 1 kører i skygge. Domænet er
 - Adgang: `ssh deploy@10.66.0.1` gennem WireGuard-tunnelen "semblet" på Daniels pc (server 10.66.0.1, pc 10.66.0.2). Port 22 er lukket for internettet både i Hostingers firewall ("semblet-kun-wireguard") og i UFW. Adgangskoder er slået fra, og root kan kun logge ind med nøgle.
 - `/srv/app` har `compose.yml` og `.env`. Timeren `modul1-opdater` er slået til.
 - Minuba-tokenet bruges nu af serveren. Kør ikke `npm run proev` eller `npm run test:minuba` på pc'en med det gamle token.
-- **Mangler:** backup af database og tokens, CrowdSec (ingen pakkekilde til Ubuntu 26.04 endnu), adgangssætning på SSH-nøglen, prøve af nødadgangen i hPanel og Ansible-opskrift til at bygge serveren igen.
+- Backup: `deploy/backup.sh` hver nat til `/srv/backup` (14 dage) og Hostingers ugentlige kopi af hele serveren.
+- **Mangler:** krypteret kopi uden for Hostinger (Cloudflare R2, kræver en konto), CrowdSec (ingen pakkekilde til Ubuntu 26.04 endnu), adgangssætning på SSH-nøglen, prøve af nødadgangen i hPanel og Ansible-opskrift til at bygge serveren igen.
 
 - **Server:** Hostinger KVM 2, 2 vCPU, 8 GB RAM, 100 GB NVMe, datacenter i Tyskland. Ubuntu 26.04 LTS uden kontrolpanel. Intet grafikkort, så ingen lokal sprogmodel.
 - **Adgang:** SSH kun med nøgle og kun over WireGuard. Brugeren `deploy` med `sudo`. Root-login og adgangskoder slået fra. Claude Code kører på Daniels pc og arbejder på serveren over WireGuard; ingen AI-værktøjer eller nøgler på selve serveren.
