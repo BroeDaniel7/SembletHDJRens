@@ -12,6 +12,10 @@ export function laesFAB(t: string): Udtraek {
   const lejer = i === 2 ? L[0]! : null;
   const efter = i >= 0 ? L.slice(i + 1).join("\n") : "";
 
+  // Nummeret under HDJ's adresse, fx 1-108-32, har ingen overskrift på rekvisitionen. Det må ikke kaldes lejemål på sagen (Daniel, 31. december 2026).
+  const nummer = grab(/\n\s+(\d+-\d+-[\d-]+)\s*\n/, t);
+  const vedr = grab(/\s{2,}Vedr\. (\S.*?)[ \t]*\n/, t);
+
   return {
     format: "FAB",
     kundeNoegle: null,
@@ -23,11 +27,11 @@ export function laesFAB(t: string): Udtraek {
     lejer,
     lejerTelefoner: phones(`${job}\n${efter}`),
     lejerMail: null,
-    lejemaal: grab(/\n\s+(\d+-\d+-[\d-]+)\s*\n/, t),
+    lejemaal: null,
     bestiltAf: grab(/Bestilt af:\s*\n.{60,}?\s{2,}(\S.*?)\n/s, t),
     bestillerMail: grab(/(\S+@fabbo\.dk)/, t),
     ean: digits(grab(/EAN-nr\. ([\d ]+)/, t)) || null,
     fakturaTil: null,
-    noter: [],
+    noter: [...(vedr ? [`Vedrører FAB's afdeling ${vedr}`] : []), ...(nummer ? [`FAB's nummer på rekvisitionen: ${nummer}`] : [])],
   };
 }

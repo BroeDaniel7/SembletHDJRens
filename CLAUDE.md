@@ -167,6 +167,7 @@ Sådan virker den, og det skal trin 5 vide:
 - **Afbryder:** `claudeReserve` i kundeopsætningen. En tom `ANTHROPIC_API_KEY` slår den også fra. Loftet på 10 dollars sættes i Claude Console; koden har ikke sit eget. Over loftet går mailen til manuel behandling.
 - **Claude afgør ikke kunden alene.** Koden finder den ud fra kendetegn eller et navneopslag i Minuba. Tvivl, flere sager i samme mail, eller en adresse eller telefon, der ikke kan genfindes i teksten, giver manuel behandling. Er der filer uden tekst (billeder), kan det sidste ikke kontrolleres.
 - **Flere PDF'er** fra AB eller FAB læses ikke af reglerne, for de læser kun én, og den anden sag ville blive glemt.
+- **FAB's nummer** under HDJ's adresse (fx 1-108-32) har ingen overskrift på rekvisitionen. Appen kalder det derfor ikke lejemål (Daniel, 31. december), men skriver det som en note sammen med afdelingen fra "Vedr.". Kontoret har på ældre ordrer kaldt den slags numre "Leje nr".
 - **Barfoed** sender rekv.nr. i mailteksten og resten på skærmbilleder fra lejerappen. Et forkert læst husnummer opdages ikke af nogen, så hvert billede læses to gange (dansk og engelsk model), og alle tal skal være ens. Ellers, og ved flere opgaver, en afskåret beskrivelse eller en anden adresse i emnet, går mailen til Claude. Reglen bygger på ét eksempel.
 - **OCR-tekst modbeviser aldrig Claudes svar** (`kanSoeges()`), for den er for usikker.
 - **Sager læst af Claude** har en note om at sammenligne med rekvisitionen.

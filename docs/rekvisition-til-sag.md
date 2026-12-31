@@ -28,7 +28,7 @@ Agenten må gerne være klog, men den gætter ikke: ved tvivl lægges sagen i tj
 
 | Kunde | Kanal | Kendetegn | Felter at hente |
 | --- | --- | --- | --- |
-| FAB (Fyns almennyttig boligselskab) | PDF "Rekvisition – Drift – Nr. 8xxxxx", emne "RekvNr. X, <opgave>" | Side 2 er standardvilkår, ignorér | Nr., dato, lejemål (fx 1-64-15-18), "Til udførelse", leveringsadresse (evt. lejernavn) og lejertelefon, "Bestilt af" (driftskoordinator, afdeling, driftscentrets mail), EAN, 30 dage |
+| FAB (Fyns almennyttig boligselskab) | PDF "Rekvisition – Drift – Nr. 8xxxxx", emne "RekvNr. X, <opgave>" | Side 2 er standardvilkår, ignorér | Nr., dato, FAB's nummer uden overskrift (fx 1-64-15-18, skrives som note), "Til udførelse", leveringsadresse (evt. lejernavn) og lejertelefon, "Bestilt af" (driftskoordinator, afdeling, driftscentrets mail), EAN, 30 dage |
 | Arbejdernes Boligforening Odense | PDF "REKVISITION", emne "Rek. X fra ARBEJDERNES BOLIGFORENING vedr. <lejer>" | Dato som dd.mm.yy. "Rekvisitionen må kun bruges én gang" | Rekvisitionsnr., adresse for arbejdet, beboers tlf., arbejde der ønskes udført, bestilt af, færdigmeld til, **"Faktura skal stiles"**, interne oplysninger |
 | Sydfyns Almene Boliger (SAB) | Ren mailtekst fra noreply@sab.dk, emne "Ordre R1xxxxxxxx" | Ingen PDF | Ordrenr., køber (afdeling + CVR), ansvarlig, ordrelinje, leveringsdato, lejemål, lejer (navn, mail, flere telefonnumre), adresse, bemærkninger, EAN |
 | Barfoed Group | Fritekstmail fra vicevært med "Rekvisition nr. 5xxxx" i teksten + skærmbilleder fra deres lejerapp | Ingen PDF; data står i billederne | Rekv.nr., lejer, adresse, telefon, opgave fra billedet "Opgaveinfo" |

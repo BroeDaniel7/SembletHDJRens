@@ -52,7 +52,7 @@ export const tilLog = (aarsager: readonly string[]): string =>
   aarsager.map((a) => (a.startsWith(TVIVL) ? "Claude er i tvivl" : a.replace(/"[^"]*"/g, '"…"').replace(/[\w.+-]+@/g, "…@"))).join("; ");
 
 /** Er rekvisitionen selve mailen (fx SAB), gemmes teksten på sagen som dokumentation. */
-function rekvisition(m: HentetMail): Fil[] {
+export function rekvisition(m: HentetMail): Fil[] {
   if (m.filer.length) return m.filer;
   const { from, subject, body } = m.input;
   // BOM, så Windows viser æ, ø og å rigtigt.
