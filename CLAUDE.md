@@ -27,7 +27,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 ## Arbejdsregler (skal overholdes)
 
 - **Regler først.** Almindelig kode gør arbejdet. Claude API (Sonnet) er kun reserve, når reglerne ikke er sikre. Der bruges ingen agent i drift. Log aldrig ind på AI-chattjenester gennem en browser.
-- **Minuba:** opret kun kladder (ORDER_DRAFT). Godkend aldrig, fakturér aldrig, og send aldrig mails til HDJ's kunder uden Daniels udtrykkelige ok. Under udvikling: dry-run eller testkunden "TEST Daniel Broe (API-test)" (kundenr. 487, id `1DBB9D11-CD39-4180-988B-5166219B30A9`). Spørg Daniel, før noget oprettes på en rigtig kunde.
+- **Minuba:** opret kun kladder (ORDER_DRAFT). Godkend aldrig, fakturér aldrig, og send aldrig mails til HDJ's kunder uden Daniels udtrykkelige ok. Under udvikling: dry-run eller testkunden "TEST Daniel Broe (API-test)" (kundenr. 487, id `1DBB9D11-CD39-4180-988B-5166219B30A9`). Spørg Daniel, før noget oprettes på en rigtig kunde. Daniel har 31. december sagt ja til testkladder på de rigtige kunder ("TEST" foran, Daniel som ansvarlig), når appen kører med `MODE=test` på serveren.
 - **Tildeling:** Daniel er ansvarlig og tildelt på alle sager, indtil Daniel siger til. Derefter Henrik Berg som standard. Mails om manuel behandling går til Daniel i testperioden, senere til Jesper.
 - **Persondata:** lejernavne, telefonnumre og adresser hører hjemme i Minuba, ikke i git, logs eller dokumenter. Rigtige rekvisitioner ligger kun i `fixtures/private/` (i `.gitignore`). Testfixtures i `fixtures/mail/` er anonymiserede. Loggen gemmer vej, årsag, rekv.nr. og ordrenr., ikke mailens indhold.
 - **Hemmeligheder** kommer aldrig i git eller chat. De ligger i `.env` lokalt og i `/srv/app/.env` på serveren. Kodeord, der står i mails, gentages aldrig.
@@ -45,7 +45,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 3 | Microsoft Graph-adapter | **Færdig.** Testet uden netværk, og læsning, flytning og beskeder er kørt mod den rigtige postkasse 23. december |
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
 | 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
-| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Færdig** 31. december: appen kører på serveren og opdaterer sig selv fra main. Tilstanden er `test` (Daniel, 31. december): alt lægges på testkunden og sendes til Daniel, til HDJ er med i testen |
+| 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Færdig** 31. december: appen kører på serveren og opdaterer sig selv fra main. Tilstanden er `test` (Daniel, 31. december): testsager på de rigtige kunder, altid til Daniel |
 | 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Testen kører fra 31. december, men der kommer endnu ingen rigtige rekvisitioner i spuling@ (se Åbne punkter) |
 
 Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
@@ -110,13 +110,14 @@ Rigtige eksempler til `fixtures/private/`: Daniel har dem i sin Gmail (videresen
 
 ### Trin 2: Minuba-adapter (`src/minuba/`): færdig
 Sådan virker den, og det skal trin 5 vide:
-- **Start:** `minubaFraMiljoe(process.env, tilstand)` giver en klient. Tilstande: `toer` (standard: læser, men skriver ikke), `testkunde` (alt lægges på testkunde 487 med "TEST" foran) og `kladde` (rigtige kunder). Skyggetilstand i workeren = `toer`.
+- **Start:** `minubaFraMiljoe(process.env, tilstand)` giver en klient. Tilstande: `toer` (standard: læser, men skriver ikke), `testkunde` (alt lægges på testkunde 487 med "TEST" foran), `test` (rigtige kunder med "TEST" foran) og `kladde` (rigtige kunder). Skyggetilstand i workeren = `toer`.
 - **Opret:** `opretSag()` laver dubletkontrol, finder eller opretter adressen, opretter kladden, læser den tilbage, kontrollerer felterne og vedhæfter rekvisitionen. Svaret er `oprettet`, `dublet` eller `toer`.
 - **Fejl efter oprettelsen:** `HalvfaerdigSag` har `ordreId`. Gem det, og kald `faerdiggoerSag()` næste gang, ikke `opretSag()`.
 - **Skrivekald uden svar:** `MinubaFejl` med `uvist = true`. Kladden kan være oprettet. Næste kørsel finder den som `dublet` i tilstanden ORDER_DRAFT. Er det workerens egen mail uden gemt ordrenr., skal den gøres færdig med `faerdiggoerSag()`, ellers mangler rekvisitionen.
 - **Klienten kan kun oprette** adresser, ordrer og filer. Godkendelse, fakturering og sletning findes ikke i koden. Skrivekald prøves aldrig igen automatisk.
 - **Log:** id'er, rekv.nr. og feltnavne. Aldrig navne, telefonnumre, adresser eller filindhold.
 - **Adresse:** en af kundens adresser genbruges kun ved entydigt match, og kun hvis den ikke har en anden lejers navn eller telefon. Nye adresser oprettes uden `clientId`, så lejeren kun står på ordren og ikke i kundens adresseliste.
+- **Testsager** på en rigtig kunde stopper aldrig den rigtige sag i drift, og en afvist testsag kan prøves igen.
 - **Dublet:** AB og Hedelundparken deler nummerserie, så et nummer hos den ene tæller også for den anden.
 - **Kontaktadresse** er fast pr. kunde i `config/tenants/hdj.json`. En kunde uden giver en fejl, før noget oprettes. Find den i `GET Client?id=` (feltet `lastUsedContactAddressId`).
 - **Token:** det nyeste refresh-token gemmes i `MINUBA_TOKEN_FILE`. Trin 5 kan give `MinubaLogin` et lager i databasen. Hent tokenet fra Supabase én gang, og brug det derefter kun ét sted, for en fornyelse kan gøre det gamle ugyldigt.
@@ -187,7 +188,7 @@ Beslutninger bag:
 
 ### Trin 5: Worker og database: kode færdig
 Sådan virker den:
-- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (alle mails behandles, men sagerne lægges på testkunden, og beskederne til Daniel begynder med "TEST:". Kundernes egne mails bliver liggende ulæste i indbakken, for kontoret skal stadig oprette den rigtige sag. Mails fra `testAfsendere` og `TEST_AFSENDERE` flyttes til Behandlet. `npm run proev` tager kun mails fra dem) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
+- **Tilstande (`MODE`):** `skygge` (ændrer og sender intet), `test` (som i drift, og sagen lægges på den rigtige kunde, men med "TEST" foran overskriften, og beskederne til Daniel begynder med "TEST:". Kundernes egne mails bliver liggende ulæste i indbakken, for kontoret skal stadig oprette den rigtige sag. Mails fra `testAfsendere` og `TEST_AFSENDERE` flyttes til Behandlet. Er en rekvisition fra dem allerede oprettet af kontoret, laves testsagen alligevel, og beskeden siger, at den i drift var en dublet. Anden gang bliver den en dublet, og Daniel får besked. `npm run proev` tager kun mails fra dem og bruger testkunden) og `kladde` (rigtige kunder). `drift` findes ikke endnu.
 - **Rækkefølge:** opret kladden, send besked, flyt til Behandlet. Hvert trin gemmes, så en afbrudt kørsel fortsætter samme sted uden dobbeltsager og dobbeltbeskeder. En dublet flyttes også til Behandlet.
 - **Mail uden filer** (fx SAB): mailteksten vedhæftes sagen som `rekvisition.txt`. Prøvet mod det rigtige Minuba 31. december.
 - **Fejl:** Daniel får højst én mail om samme fejl i døgnet. Efter 8 forsøg (2 timer) får et menneske mailen med besked om, hvorvidt der kan ligge en kladde. Afviser Microsoft login, eller kører appen i skygge, kan den ikke sende fejlmails. Så udebliver livstegnet til `ALARM_URL`, og overvågningen giver besked.
@@ -261,7 +262,12 @@ Platformens navn bliver Semblet; Daniel vil have semblet.com (21. december). Det
 
 ## Åbne punkter
 
-- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand ligger sagerne kun på testkunden, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
+**Før drift** (Daniel, 31. december: kun de to første må være tilbage efter end-to-end-testen):
+1. Claude API-nøgle, og `claudeViaMail` fjernes.
+2. De rigtige personer som ansvarlig og udførende. Mailen slås op i Minuba.
+3. Skift til `MODE=kladde`. Sæt `START_FRA` til dagen, og ryd indbakken for mails, kontoret allerede har klaret.
+
+- **Rekvisitionerne kommer ikke i spuling@ endnu.** 31. december lå der kun prøvemails. De ser ud til at gå til info@ og Jesper. Testen viser intet, før nye rekvisitioner også kommer til spuling@. Daniel har 31. december valgt, at HDJ beder kunderne skrive direkte til spuling@. I testtilstand er sagerne kun testkladder, så kontoret skal selv oprette de rigtige sager fra spuling@ imens.
 - Endelig regel for ordrens overskrift (adresse ved oprettelse; HDJ bruger i dag udførelsesdato "dd/mm-yy"). Aftales med Jesper.
 - Sender `Order/Approve` en ordrebekræftelse til kundens kontaktmail? Skal afklares, før appen godkender noget.
 - Barfoed-reglen bygger på ét eksempel. Få 2-3 mails mere.

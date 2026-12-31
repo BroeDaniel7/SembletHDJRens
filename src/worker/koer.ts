@@ -10,7 +10,7 @@ import { afsenderNavn, alTekst, naevnerKendtKunde, oprindeligAfsender } from "..
 import { mailAdresse, udenKodeord } from "../mail/text.js";
 import { erRens } from "../mail/vurder.js";
 import type { Fil } from "../fil.js";
-import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, kunderITekst, MinubaFejl, opretSag, soegenavn, type MinubaKlient, type SagResultat } from "../minuba/index.js";
+import { brugerMail, faerdiggoerSag, findKunde, HalvfaerdigSag, hentKunder, kunderITekst, MinubaFejl, opretSag, ordreLink, soegenavn, type MinubaKlient, type SagResultat } from "../minuba/index.js";
 import { LoginFejl } from "../oauth.js";
 import type { TenantConfig } from "../tenant.js";
 import type { Aendring, Lager, MailRaekke } from "./lager.js";
@@ -65,7 +65,7 @@ export function rekvisition(m: HentetMail): Fil[] {
 const somTest = (mail: NyMail, slags: string): NyMail => ({
   ...mail,
   emne: `TEST: ${mail.emne}`,
-  tekst: slags === "ny_sag" ? `Dette er en test. Sagen ligger på testkunden, så den rigtige sag skal stadig oprettes af kontoret.\n\n${mail.tekst}` : mail.tekst,
+  tekst: slags === "ny_sag" ? `Dette er en test. Sagen er en kladde med TEST foran, og den rigtige sag skal stadig oprettes af kontoret.\n\n${mail.tekst}` : mail.tekst,
 });
 
 class Dispatcher {
@@ -268,11 +268,19 @@ class Dispatcher {
     const id = m.internetMessageId;
     const sag = await this.opretIMinuba(m, r, a);
     const linje = { internetMessageId: id, kunde: a.udtraek.kundeNoegle, rekvNr: a.udtraek.rekvNr };
+    const kundenavn = (a.fundetKunde ?? tenant.kunder.find((k) => k.noegle === a.udtraek.kundeNoegle)!).navn;
     if (sag.status === "toer") {
       await lager.faerdig(id);
       return log({ handling: `ville_oprette_${a.vej}`, ...linje });
     }
     if (sag.status === "dublet") {
+      // I drift stopper appen uden besked. I test skal det kunne ses, at dubletkontrollen virker.
+      if (lager.tilstand === "test")
+        await this.send(id, "dublet", async () => ({
+          til: [await brugerMail(minuba, tenant, tenant.manuelBehandlingTil)],
+          emne: `Dublet: rekvisition ${a.udtraek.rekvNr} findes allerede som sag ${sag.ordrenr}`,
+          tekst: `Der er ikke oprettet en ny sag, for rekvisitionen findes allerede i Minuba.\n${ordreLink(sag.ordreId)}\n\nKunde: ${kundenavn}\nI drift stopper appen her uden at sende besked.`,
+        }));
       await this.ryd(m);
       await lager.faerdig(id, { vej: "dublet", ordrenr: sag.ordrenr, aarsag: `Dublet af ordre ${sag.ordrenr}` });
       return log({ handling: "dublet", ...linje, ordrenr: sag.ordrenr });
@@ -282,11 +290,11 @@ class Dispatcher {
       return this.tilMenneske(m, { vej: "manuel", aarsager: [aarsag], udtraek: a.udtraek });
     }
     await lager.ret(id, { ordre_id: sag.ordreId, ordrenr: sag.ordrenr });
-    await this.send(sag.ordreId, "ny_sag", async () =>
-      nySagMail({
+    await this.send(sag.ordreId, "ny_sag", async () => {
+      const mail = nySagMail({
         ordreId: sag.ordreId,
         ordrenr: sag.ordrenr,
-        kundenavn: (a.fundetKunde ?? tenant.kunder.find((k) => k.noegle === a.udtraek.kundeNoegle)!).navn,
+        kundenavn,
         udtraek: a.udtraek,
         kontrol: a.kontrol,
         filer: m.filer,
@@ -294,8 +302,9 @@ class Dispatcher {
         ansvarlig: await brugerMail(minuba, tenant, tenant.tildeling.ansvarlig),
         // Den, der holder kundelisten ved lige, skal også vide, at kunden mangler på den.
         kopi: a.fundetKunde ? await Promise.all(tenant.nyKundeTil.map((n) => brugerMail(minuba, tenant, n))) : [],
-      }),
-    );
+      });
+      return sag.kontoretsSag ? { ...mail, tekst: `Kontoret har allerede oprettet rekvisitionen som sag ${sag.kontoretsSag}. I drift var appen stoppet her som dublet.\n\n${mail.tekst}` } : mail;
+    });
     await this.ryd(m);
     await lager.faerdig(id);
     log({ handling: `oprettet_${a.vej}`, ...linje, ordrenr: sag.ordrenr });
@@ -305,7 +314,7 @@ class Dispatcher {
   private async opretIMinuba(m: HentetMail, r: MailRaekke, a: Extract<Afgoerelse, { vej: "regel" | "claude" }>): Promise<SagResultat> {
     const { tenant, lager, minuba } = this.k;
     const id = m.internetMessageId;
-    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: rekvisition(m), kunde: a.fundetKunde };
+    const input = { udtraek: a.udtraek, kontrol: a.kontrol, filer: rekvisition(m), kunde: a.fundetKunde, trodsKontoretsSag: this.fraTestAfsender(m) };
     if (r.ordre_id) return faerdiggoerSag(minuba, tenant, input, r.ordre_id);
 
     const maaskeOprettet = r.opretter_siden !== null;
