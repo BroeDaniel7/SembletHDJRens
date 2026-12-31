@@ -46,7 +46,7 @@ Målet er, at sagen oprettes samme dag som rekvisitionen, uden fejl og uden en d
 | 4 | Claude-reserve og mail om manuel behandling | **Kode færdig**, testet uden netværk. Reserven er ikke prøvet mod den rigtige Claude: mangler API-nøgle og `npm run test:claude` |
 | 5 | Worker, database, log og skyggetilstand | **Kode færdig**, testet uden netværk og mod en rigtig Postgres. Prøven 23. december (`npm run proev`) gav tre rigtige kladder på testkunden: SAB 25710, AB 25711 og FAB 25712. 25. december gav Barfoed kladde 25713 uden Claude, og en ukendt kunde blev meldt som ny uden Claude |
 | 6 | Docker, CI med image til GHCR, deploy til KVM 2, flytning af tokens | **Færdig** 31. december: appen kører på serveren og opdaterer sig selv fra main. Tilstanden er `test` (Daniel, 31. december): testsager på de rigtige kunder, altid til Daniel |
-| 7 | Samlet kontrol: tests, tør-kørsel i skyggetilstand, sikkerhedsgennemgang | Testen kører fra 31. december, men der kommer endnu ingen rigtige rekvisitioner i spuling@ (se Åbne punkter) |
+| 7 | Samlet kontrol: tests, end-to-end-test, sikkerhedsgennemgang | End-to-end-testen bestod på serveren 31. december: SAB 25722, AB 25723, FAB 25724 og Barfoed 25725 med regler, BOSERA 25726 via "Indsæt i Claude", ny kunde og dublet. Ikke prøvet: mails direkte fra kunder og nye rekvisitioner, som reglerne ikke er bygget på |
 
 Uden for koden er afklaret og testet: adgang til spuling@ via Microsoft Graph (18. december), skriveadgang til Minuba via API (1.-17. december), dubletkontrol på rigtige data (17. december) og domæneviden fra 289 rigtige rensesager.
 
