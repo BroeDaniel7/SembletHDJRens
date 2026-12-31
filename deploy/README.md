@@ -19,7 +19,7 @@ Forudsætning: serveren er hærdet som beskrevet i `CLAUDE.md` (SSH kun med nøg
 
 ## Backup
 
-Hver nat kl. 01.30 UTC gemmes databasen, tokens, eksempler og opsætning i `/srv/backup` i 14 dage. Hostinger tager en kopi af hele serveren hver uge. Kopien til Cloudflare R2 fra arkitekturdokumentet mangler stadig.
+Hver nat kl. 01.30 UTC gemmes databasen, tokens, eksempler og opsætning i `/srv/backup` i 14 dage. Hostinger tager en kopi af hele serveren hver uge. Koden ligger på GitHub og sagerne i Minuba. Går serveren tabt, logges der ind igen, og appen startes med en ny `START_FRA`. En kopi uden for Hostinger er derfor valgfri i modul 1.
 
 Gendan databasen: stop workeren (`sudo docker compose stop worker`), og kør
 `sudo docker compose exec -T db pg_restore -U modul1 -d modul1 --clean --if-exists < /srv/backup/<tidspunkt>/modul1.dump`. Start den igen med `sudo docker compose up -d`.
